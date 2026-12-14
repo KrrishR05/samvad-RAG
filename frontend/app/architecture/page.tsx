@@ -213,14 +213,13 @@ export default function ArchitecturePage() {
             }
           : stg
       ),
-    [llmDisplay.isByok, llmDisplay.providerLabel, llmDisplay.modelName, status?.llm_model, byok.sarvamApiKey]
+    [llmDisplay.isByok, llmDisplay.providerLabel, llmDisplay.modelName, status, byok.sarvamApiKey]
   );
 
   const selectedStage =
     stages.find((s) => s.id === selectedStageId) ?? stages[0];
 
   const fetchStatus = () => {
-    setByok(loadByokConfig());
     Promise.allSettled([getPipelineStatus(), healthCheck()]).then(([p, h]) => {
       if (p.status === "fulfilled") setFetchedStatus(p.value);
       if (h.status === "fulfilled") setHealth(h.value);
@@ -228,14 +227,25 @@ export default function ArchitecturePage() {
   };
 
   useEffect(() => {
+    const syncByok = () => setByok(loadByokConfig());
+    const refreshByok = () => {
+      syncByok();
+      fetchStatus();
+    };
+    syncByok();
     fetchStatus();
-    window.addEventListener("samvad-byok-updated", fetchStatus);
-    window.addEventListener("storage", fetchStatus);
+    window.addEventListener("samvad-byok-updated", refreshByok);
+    window.addEventListener("storage", refreshByok);
     return () => {
-      window.removeEventListener("samvad-byok-updated", fetchStatus);
-      window.removeEventListener("storage", fetchStatus);
+      window.removeEventListener("samvad-byok-updated", refreshByok);
+      window.removeEventListener("storage", refreshByok);
     };
   }, []);
+
+  const refreshStatus = () => {
+    setByok(loadByokConfig());
+    fetchStatus();
+  };
 
   const handleRunProbe = async () => {
     setProbing(true);
@@ -243,7 +253,7 @@ export default function ArchitecturePage() {
     try {
       await Promise.all([healthCheck(), getPipelineStatus()]);
       setProbeLatency(Math.round(performance.now() - t0));
-      fetchStatus();
+      refreshStatus();
     } catch {
       setProbeLatency(null);
     } finally {
@@ -268,7 +278,7 @@ export default function ArchitecturePage() {
           </button>
           <button
             type="button"
-            onClick={fetchStatus}
+            onClick={refreshStatus}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           >
             <RefreshIcon className={probing ? "animate-spin" : ""} />
