@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ApiClientError,
   createShareLink,
   getPipelineStatus,
   submitTextQuery,
@@ -391,6 +392,8 @@ export default function ResearchWorkspacePage() {
             err instanceof Error
               ? err.message
               : "Failed to reach SAMVAD backend API.",
+          errorStatusCode:
+            err instanceof ApiClientError ? err.statusCode : undefined,
           isLoading: false,
         });
       }
@@ -459,6 +462,8 @@ export default function ResearchWorkspacePage() {
             err instanceof Error
               ? err.message
               : "Failed to submit voice query.",
+          errorStatusCode:
+            err instanceof ApiClientError ? err.statusCode : undefined,
           isLoading: false,
         });
       }

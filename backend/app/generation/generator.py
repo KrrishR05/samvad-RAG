@@ -14,7 +14,7 @@ from typing import Any, Optional, Protocol, Sequence
 import httpx
 
 from app.core.config import Settings
-from app.core.errors import ConfigurationError, GenerationError
+from app.core.errors import ConfigurationError, GenerationError, RateLimitError
 from app.pipeline.interfaces import GenerationResult, ScoredChunk
 
 _CITATION_RE = re.compile(r"\[(\d+)\]")
@@ -201,8 +201,12 @@ class OpenAICompatibleGenerator:
                     headers=self._headers(),
                     json=payload,
                 )
+                if resp.status_code == 429:
+                    raise RateLimitError()
                 resp.raise_for_status()
                 body = resp.json()
+        except RateLimitError:
+            raise
         except httpx.HTTPError as exc:
             raise GenerationError(f"LLM HTTP request failed: {exc}") from exc
         except Exception as exc:
@@ -318,9 +322,13 @@ class GeminiGenerator:
                     if body is not None:
                         break
             if body is None:
+                if isinstance(last_exc, httpx.HTTPStatusError) and last_exc.response is not None and last_exc.response.status_code == 429:
+                    raise RateLimitError()
                 if last_exc is not None:
                     raise last_exc
                 raise GenerationError("Gemini API failed to return a response.")
+        except RateLimitError:
+            raise
         except httpx.HTTPError as exc:
             raise GenerationError(f"Gemini API request failed: {exc}") from exc
         except GenerationError:
@@ -350,55 +358,112 @@ class GeminiGenerator:
 LLMGenerator = OpenAICompatibleGenerator
 
 
+_DEFAULT_BASE_URLS: dict[str, str] = {
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
+    "ollama": "http://localhost:11434/v1",
+    "openai": "https://api.openai.com/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
+
+_DEFAULT_MODELS: dict[str, str] = {
+    "gemini": "gemini-2.5-flash",
+    "ollama": "llama3.2",
+    "openai": "gpt-4o-mini",
+    "groq": "llama-3.3-70b-versatile",
+    "openrouter": "openai/gpt-4o-mini",
+}
+
+
+def _build_generator(
+    *,
+    provider: str,
+    model: str,
+    api_key: Optional[str],
+    base_url: str,
+    timeout: float,
+) -> Optional[BaseLLMGenerator]:
+    """Instantiate a generator for a given provider/model/key tuple."""
+    clean_provider = (provider or "").strip().lower()
+    clean_key = (api_key or "").strip() or None
+    clean_url = (base_url or "").strip()
+    clean_model = (model or "").strip()
+
+    if not clean_provider:
+        if clean_key and clean_model:
+            clean_provider = "openai"
+        else:
+            return None
+
+    if not clean_model:
+        clean_model = _DEFAULT_MODELS.get(clean_provider, "")
+    if not clean_model:
+        return None
+
+    if clean_provider == "gemini":
+        if not clean_key:
+            return None
+        return GeminiGenerator(
+            model_name=clean_model,
+            api_key=clean_key,
+            base_url=clean_url or _DEFAULT_BASE_URLS["gemini"],
+            timeout_seconds=timeout,
+        )
+
+    if clean_provider == "ollama":
+        return OpenAICompatibleGenerator(
+            model_name=clean_model,
+            base_url=clean_url or _DEFAULT_BASE_URLS["ollama"],
+            api_key=clean_key,
+            provider_name="ollama",
+            timeout_seconds=timeout,
+        )
+
+    if clean_provider in ("openai", "openai_compatible", "vllm", "groq", "openrouter"):
+        if not clean_key and clean_provider in ("openai", "groq", "openrouter"):
+            return None
+        default_url = _DEFAULT_BASE_URLS.get(clean_provider, "https://api.openai.com/v1")
+        return OpenAICompatibleGenerator(
+            model_name=clean_model,
+            base_url=clean_url or default_url,
+            api_key=clean_key,
+            provider_name=clean_provider,
+            timeout_seconds=timeout,
+        )
+
+    return None
+
+
 def create_generator_from_settings(settings: Settings) -> Optional[BaseLLMGenerator]:
     """
     Construct an AnswerGenerator from application settings, or return None if unconfigured.
 
     Never returns a mock or fake generator in production paths.
     """
-    provider = (settings.llm_provider or "").strip().lower()
-    model = (settings.llm_model or "").strip()
-    api_key = (settings.llm_api_key or "").strip() or None
-    base_url = (settings.llm_base_url or "").strip()
     timeout = min(settings.stage_timeout_seconds, settings.pipeline_timeout_seconds)
+    return _build_generator(
+        provider=settings.llm_provider,
+        model=settings.llm_model,
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
+        timeout=timeout,
+    )
 
-    if not provider:
-        if api_key and model:
-            provider = "openai"
-        else:
-            return None
 
-    if not model:
-        return None
-
-    if provider == "gemini":
-        if not api_key:
-            return None
-        return GeminiGenerator(
-            model_name=model,
-            api_key=api_key,
-            base_url=base_url or "https://generativelanguage.googleapis.com/v1beta",
-            timeout_seconds=timeout,
-        )
-
-    if provider == "ollama":
-        return OpenAICompatibleGenerator(
-            model_name=model,
-            base_url=base_url or "http://localhost:11434/v1",
-            api_key=api_key,
-            provider_name="ollama",
-            timeout_seconds=timeout,
-        )
-
-    if provider in ("openai", "openai_compatible", "vllm", "groq"):
-        if not api_key and provider == "openai":
-            return None
-        return OpenAICompatibleGenerator(
-            model_name=model,
-            base_url=base_url or "https://api.openai.com/v1",
-            api_key=api_key,
-            provider_name=provider,
-            timeout_seconds=timeout,
-        )
-
-    return None
+def create_generator_from_override(
+    settings: Settings,
+    *,
+    provider: str,
+    api_key: Optional[str] = None,
+    model: str = "",
+    base_url: str = "",
+) -> Optional[BaseLLMGenerator]:
+    """Construct a transient per-request BYOK generator without mutating settings."""
+    timeout = min(settings.stage_timeout_seconds, settings.pipeline_timeout_seconds)
+    return _build_generator(
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
+        timeout=timeout,
+    )

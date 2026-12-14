@@ -6,10 +6,13 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
+from app.api.usage_limiter import extract_byok_overrides
+from app.core.config import get_settings
 from app.core.errors import InputValidationError, PayloadTooLargeError
+from app.generation.generator import create_generator_from_override
 from app.ingestion.store import DocumentRecord, DocumentStatus
 from app.pipeline.runtime import get_runtime
 from app.schemas.pipeline import ChunkStrategy
@@ -201,14 +204,22 @@ async def get_document_chunks(
     summary="Inspect live configured backend pipeline capabilities",
 )
 async def get_pipeline_status(
+    request: Request,
     user_id: str = Depends(get_request_user_id),
 ) -> PipelineStatusResponse:
     runtime = get_runtime()
+    settings = get_settings()
     user_docs = runtime.document_store.list_documents(user_id=user_id)
     indexed_docs = sum(1 for doc in user_docs if doc.status == DocumentStatus.INDEXED)
     total_user_chunks = sum(doc.chunk_count for doc in user_docs if doc.status == DocumentStatus.INDEXED)
     orch = runtime.orchestrator
-    gen = orch.generator
+    llm_override, sarvam_override = extract_byok_overrides(request)
+    override_gen = (
+        create_generator_from_override(settings, **llm_override)
+        if llm_override
+        else None
+    )
+    gen = override_gen or orch.generator
     return PipelineStatusResponse(
         retrieval_ready=total_user_chunks > 0,
         indexed_documents=indexed_docs,
@@ -220,7 +231,7 @@ async def get_pipeline_status(
         llm_provider=getattr(gen, "provider_name", None) if gen else None,
         llm_model=getattr(gen, "model_name", None) if gen else None,
         reranker_configured=orch.reranker is not None,
-        stt_configured=orch.speech_service is not None,
+        stt_configured=(orch.speech_service is not None) or bool(sarvam_override),
         guardrails_configured=any(
             g is not None
             for g in (

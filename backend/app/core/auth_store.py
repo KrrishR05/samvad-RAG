@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
@@ -52,6 +53,7 @@ class AuthStore:
         else:
             self.db = get_db()
         self.db_path = self.db.sqlite_db_path
+        self._token_cache: dict[str, tuple[float, UserRecord]] = {}
         self._init_db()
 
     @contextmanager
@@ -299,6 +301,11 @@ class AuthStore:
         return token
 
     def get_user_from_token(self, token: str) -> Optional[UserRecord]:
+        now_ts = time.monotonic()
+        cached = self._token_cache.get(token)
+        if cached and cached[0] > now_ts:
+            return cached[1]
+
         now = datetime.now(timezone.utc).isoformat()
         with self._get_connection() as conn:
             row = conn.execute(
@@ -311,7 +318,7 @@ class AuthStore:
             ).fetchone()
 
             if row:
-                return UserRecord(
+                record = UserRecord(
                     id=row["id"],
                     email=row["email"],
                     name=row["name"],
@@ -322,9 +329,12 @@ class AuthStore:
                     created_at=row["created_at"],
                     updated_at=row["updated_at"],
                 )
+                self._token_cache[token] = (now_ts + 60.0, record)
+                return record
         return None
 
     def revoke_session(self, token: str) -> bool:
+        self._token_cache.pop(token, None)
         with self._get_connection() as conn:
             cursor = conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
             conn.commit()
@@ -390,6 +400,27 @@ class AuthStore:
         with self._get_connection() as conn:
             count_row = conn.execute("SELECT COUNT(*) as count FROM pro_waitlist").fetchone()
             return count_row["count"] if isinstance(count_row, dict) else count_row[0]
+
+    def list_waitlist(self) -> list[dict[str, Any]]:
+        """Return all SAMVAD Pro waitlist entries ordered chronologically."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, email, name, user_id, created_at, notified FROM pro_waitlist ORDER BY created_at ASC"
+            ).fetchall()
+            entries: list[dict[str, Any]] = []
+            for idx, row in enumerate(rows, start=1):
+                entries.append(
+                    {
+                        "position": idx,
+                        "id": row["id"],
+                        "email": row["email"],
+                        "name": row["name"],
+                        "user_id": row["user_id"],
+                        "created_at": row["created_at"],
+                        "notified": bool(row["notified"]),
+                    }
+                )
+            return entries
 
 
 _auth_store: Optional[AuthStore] = None

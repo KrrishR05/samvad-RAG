@@ -12,11 +12,18 @@ from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFil
 from pydantic import BaseModel, Field
 
 from app.api.routes_documents import get_request_user_id
+from app.api.usage_limiter import (
+    build_usage_subject,
+    extract_byok_overrides,
+    get_usage_limiter,
+)
 from app.core.config import get_settings
 from app.core.logging import current_request_id, sanitize_request_id
 from app.core.upload_validation import read_validated_audio_upload
+from app.generation.generator import create_generator_from_override
 from app.pipeline.orchestrator import get_orchestrator
 from app.schemas.response import QueryResponse
+from app.speech.provider import SarvamSpeechProvider
 from app.speech.tts import SarvamTTSProvider
 
 router = APIRouter(prefix="/api/v1", tags=["voice"])
@@ -32,9 +39,10 @@ class SpeakRequest(BaseModel):
     "/voice/speak",
     summary="Synthesize speech audio from text (TTS via Sarvam Bulbul v3)",
 )
-async def speak_text(payload: SpeakRequest) -> Response:
+async def speak_text(request: Request, payload: SpeakRequest) -> Response:
     """Convert text into natural speech audio using Sarvam AI Bulbul v3."""
-    tts = SarvamTTSProvider()
+    _, sarvam_override = extract_byok_overrides(request)
+    tts = SarvamTTSProvider(api_key=sarvam_override)
     audio_bytes = tts.synthesize(
         text=payload.text,
         language=payload.language,
@@ -75,6 +83,22 @@ async def submit_voice_query(
     token = current_request_id.set(rid)
     try:
         settings = get_settings()
+        llm_override, sarvam_override = extract_byok_overrides(request)
+        gen_override = (
+            create_generator_from_override(settings, **llm_override)
+            if llm_override
+            else None
+        )
+        speech_override = (
+            SarvamSpeechProvider(api_key=sarvam_override) if sarvam_override else None
+        )
+        get_usage_limiter().check_and_consume(
+            "voice",
+            build_usage_subject(request, user_id),
+            has_byok=speech_override is not None,
+            settings=settings,
+            request_id=rid,
+        )
         audio_bytes = await read_validated_audio_upload(
             upload=audio,
             max_bytes=settings.max_audio_upload_bytes,
@@ -88,6 +112,8 @@ async def submit_voice_query(
             retriever_strategy=retriever_strategy,
             top_k=top_k,
             user_id=user_id,
+            generator_override=gen_override,
+            speech_service_override=speech_override,
         )
     finally:
         current_request_id.reset(token)

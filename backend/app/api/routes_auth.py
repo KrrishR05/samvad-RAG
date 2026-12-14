@@ -12,12 +12,16 @@ Provides production-grade authentication:
 from __future__ import annotations
 
 import base64
+import csv
+import hmac
+import io
 import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 
 from app.core.auth_store import AuthStore, UserRecord, get_auth_store
+from app.core.config import get_settings
 from app.core.mailer import send_waitlist_confirmation_email
 from app.schemas.auth import (
     AuthResponse,
@@ -270,5 +274,60 @@ async def get_waitlist_status(
         on_waitlist=on_list,
         email=email.strip().lower(),
         position=pos,
+    )
+
+
+def _verify_waitlist_admin(x_admin_key: Optional[str]) -> None:
+    """Require configured admin/API key in non-dev or when configured."""
+    settings = get_settings()
+    expected = (settings.admin_api_key or settings.api_key or "").strip()
+    if not expected:
+        if settings.environment.value != "development":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ADMIN_API_KEY must be configured to access waitlist exports outside development.",
+            )
+        return
+    if not x_admin_key or not hmac.compare_digest(x_admin_key.strip(), expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-Admin-Key header.",
+        )
+
+
+@router.get(
+    "/waitlist/entries",
+    summary="List all SAMVAD Pro waitlist entries (admin only, no email spam)",
+)
+async def list_waitlist_entries(
+    x_admin_key: Optional[str] = Header(default=None),
+    store: AuthStore = Depends(get_auth_store),
+) -> dict[str, object]:
+    _verify_waitlist_admin(x_admin_key)
+    entries = store.list_waitlist()
+    return {"total": len(entries), "entries": entries}
+
+
+@router.get(
+    "/waitlist/export.csv",
+    summary="Export all SAMVAD Pro waitlist entries as CSV (admin only)",
+)
+async def export_waitlist_csv(
+    x_admin_key: Optional[str] = Header(default=None),
+    store: AuthStore = Depends(get_auth_store),
+) -> Response:
+    _verify_waitlist_admin(x_admin_key)
+    entries = store.list_waitlist()
+    buf = io.StringIO()
+    writer = csv.DictWriter(
+        buf,
+        fieldnames=["position", "id", "email", "name", "user_id", "created_at", "notified"],
+    )
+    writer.writeheader()
+    writer.writerows(entries)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=samvad_pro_waitlist.csv"},
     )
 

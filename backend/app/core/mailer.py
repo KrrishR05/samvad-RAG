@@ -37,20 +37,20 @@ def send_waitlist_confirmation_email(
     # Plain text version
     text_content = f"""Hello {recipient_name},
 
-Thank you for requesting early access to SAMVAD Pro!
+Thank you for showing interest in SAMVAD Pro!
 
-You have been successfully added to our priority waitlist at position #{position}.
+We have reserved your spot on our early-access waitlist at position #{position}.
 
-Here is what you will unlock when SAMVAD Pro goes live:
+Here is what will unlock when SAMVAD Pro launches:
 • Unlimited knowledge base document indexing (PDF, DOCX, TXT)
 • Priority Indic voice synthesis (Sarvam Bulbul v3 across 10+ languages)
 • Deep multi-pass intensity reranking & reasoning
 • Custom domain embeddings & SVD models
 • Multi-turn research workspaces & full evidence export
 
-We will email you at {to_email} the moment your early access tier is ready.
+Thank you again for supporting SAMVAD — we will email you at {to_email} as soon as SAMVAD Pro goes live.
 
-Until then, you have full access to SAMVAD Free with 1,500 daily requests:
+Until then, you can continue using SAMVAD Free (or connect your own LLM API key in Settings -> Backend & Models anytime):
 http://localhost:3000
 
 Warm regards,

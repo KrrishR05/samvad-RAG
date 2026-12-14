@@ -88,6 +88,25 @@ class GenerationError(SamvadError):
         )
 
 
+class RateLimitError(SamvadError):
+    """Raised when free-tier usage quota or upstream provider rate limits are reached."""
+
+    def __init__(
+        self,
+        message: str = (
+            "High traffic right now — please try again in a moment, "
+            "or add your own API key in Settings -> Backend & Models for unlimited use."
+        ),
+        request_id: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="RATE_LIMIT_EXCEEDED",
+            status_code=429,
+            request_id=request_id,
+        )
+
+
 class GuardrailError(SamvadError):
     """Raised when a guardrail check fails."""
 

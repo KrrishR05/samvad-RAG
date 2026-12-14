@@ -214,13 +214,16 @@ class PipelineOrchestrator:
         retriever_strategy: Optional[str] = None,
         top_k: Optional[int] = None,
         user_id: Optional[str] = None,
+        generator_override: Optional[AnswerGenerator] = None,
+        speech_service_override: Optional[SpeechService] = None,
     ) -> QueryResponse:
         """
         Execute the full voice pipeline:
           audio_data -> STT Transcription -> Text RAG Pipeline
         """
         rid = sanitize_request_id(request_id)
-        if self.speech_service is None:
+        active_speech = speech_service_override or self.speech_service
+        if active_speech is None:
             return self._not_implemented(rid, stage="speech-to-text")
 
         ps = PipelineState(request_id=rid)
@@ -234,7 +237,7 @@ class PipelineOrchestrator:
         ps.begin_stage(PipelineStage.TRANSCRIBING)
         try:
             transcription = await asyncio.wait_for(
-                self.speech_service.transcribe(audio_data, language=language),
+                active_speech.transcribe(audio_data, language=language),
                 timeout=cfg.stage_timeout_seconds,
             )
         except Exception as exc:
@@ -244,7 +247,7 @@ class PipelineOrchestrator:
 
         stt_stage = ps.complete_stage(
             output={
-                "provider": getattr(self.speech_service, "provider_name", "stt"),
+                "provider": getattr(active_speech, "provider_name", "stt"),
                 "transcript": transcription.text,
             }
         )
@@ -273,6 +276,7 @@ class PipelineOrchestrator:
             retriever_strategy=retriever_strategy,
             top_k=top_k,
             user_id=user_id,
+            generator_override=generator_override,
         )
 
         combined_stages = [
@@ -308,6 +312,7 @@ class PipelineOrchestrator:
         top_k: Optional[int] = None,
         user_id: Optional[str] = None,
         history: Optional[Sequence[Any]] = None,
+        generator_override: Optional[AnswerGenerator] = None,
     ) -> QueryResponse:
         """Execute the text RAG pipeline with bounded timeouts and real metrics."""
         rid = sanitize_request_id(request_id)
@@ -327,6 +332,7 @@ class PipelineOrchestrator:
                     cfg=cfg,
                     user_id=user_id,
                     history=history,
+                    generator_override=generator_override,
                 ),
                 timeout=cfg.pipeline_timeout_seconds,
             )
@@ -396,6 +402,7 @@ class PipelineOrchestrator:
         on_event: Optional[Callable[[dict[str, Any]], Any]] = None,
         user_id: Optional[str] = None,
         history: Optional[Sequence[Any]] = None,
+        generator_override: Optional[AnswerGenerator] = None,
     ) -> QueryResponse:
         t0 = time.perf_counter()
         ps = PipelineState(request_id=rid)
@@ -686,7 +693,8 @@ class PipelineOrchestrator:
         await _complete_stage(output={"context_chunks": len(ranked_chunks)})
 
         # Check generator configuration honestly before attempting generation
-        if self.generator is None:
+        active_generator = generator_override or self.generator
+        if active_generator is None:
             total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             sources = self._to_sources(ranked_chunks, cited_ids=())
             stages = list(ps.results) + [
@@ -739,7 +747,7 @@ class PipelineOrchestrator:
         await _begin_stage(PipelineStage.GENERATING)
         gen_kwargs: dict[str, Any] = {"language": analyzed.language}
         try:
-            sig = inspect.signature(self.generator.generate)
+            sig = inspect.signature(active_generator.generate)
             if "intensity" in sig.parameters:
                 gen_kwargs["intensity"] = intensity
             if "history" in sig.parameters and history:
@@ -748,7 +756,7 @@ class PipelineOrchestrator:
             pass
 
         gen_result = await asyncio.wait_for(
-            self.generator.generate(
+            active_generator.generate(
                 cleaned_query,
                 ranked_chunks,
                 **gen_kwargs,
@@ -757,7 +765,7 @@ class PipelineOrchestrator:
         )
         gen_stage = await _complete_stage(
             output={
-                "model": getattr(self.generator, "model_name", None),
+                "model": getattr(active_generator, "model_name", None),
                 "cited_count": len(gen_result.sources_used),
                 "intensity": intensity,
             }

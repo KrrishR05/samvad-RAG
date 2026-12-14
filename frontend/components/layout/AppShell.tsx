@@ -11,6 +11,13 @@ import { AuthModal } from "@/components/auth/AuthModal";
 import { useAuth } from "@/context/AuthContext";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
 import {
+  DEFAULT_BYOK_CONFIG,
+  hasActiveByokLlm,
+  loadByokConfig,
+  resolveActiveLlmDisplay,
+  type ByokConfig,
+} from "@/lib/byok";
+import {
   AnalyticsIcon,
   DocumentsIcon,
   MoonIcon,
@@ -121,7 +128,19 @@ export function AppShell({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [shareToast, setShareToast] = useState<string | null>(null);
+  const [byok, setByok] = useState<ByokConfig>({ ...DEFAULT_BYOK_CONFIG });
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncByok = () => setByok(loadByokConfig());
+    syncByok();
+    window.addEventListener("samvad-byok-updated", syncByok);
+    window.addEventListener("storage", syncByok);
+    return () => {
+      window.removeEventListener("samvad-byok-updated", syncByok);
+      window.removeEventListener("storage", syncByok);
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuSessionId) return;
@@ -146,18 +165,32 @@ export function AppShell({
 
   const status = externalStatus ?? kbPipelineStatus;
 
-  // Single health check on mount
+  // Health check on mount with automatic retry while backend finishes starting up
   useEffect(() => {
     let mounted = true;
-    healthCheck()
-      .then((res) => {
-        if (mounted) setBackendOnline(res.status === "healthy");
-      })
-      .catch(() => {
-        if (mounted) setBackendOnline(false);
-      });
+    let timerId: number | undefined;
+    const check = () => {
+      healthCheck()
+        .then((res) => {
+          if (mounted) {
+            const ok = res.status === "healthy";
+            setBackendOnline(ok);
+            if (!ok) {
+              timerId = window.setTimeout(check, 5000);
+            }
+          }
+        })
+        .catch(() => {
+          if (mounted) {
+            setBackendOnline(false);
+            timerId = window.setTimeout(check, 5000);
+          }
+        });
+    };
+    check();
     return () => {
       mounted = false;
+      if (timerId !== undefined) window.clearTimeout(timerId);
     };
   }, []);
 
@@ -544,40 +577,50 @@ export function AppShell({
               </span>
             )}
           </div>
-          {status && (
-            <div suppressHydrationWarning className="flex items-center justify-between text-[10px] font-mono-tech">
-              <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <span
-                  className={
-                    status.llm_configured
-                      ? "text-[var(--status-success)] font-medium"
-                      : "text-[var(--status-warning)]"
-                  }
-                  title={`LLM Generator: ${status.llm_provider || "unknown"} (${status.llm_model || "unknown"})`}
-                >
-                  {status.llm_configured
-                    ? status.llm_provider === "gemini"
-                      ? "gemini-flash"
-                      : `${status.llm_provider}`
-                    : "llm:off"}
-                </span>
-                {status.stt_configured && (
-                  <>
-                    <span className="text-[var(--text-muted)] opacity-60">·</span>
-                    <span
-                      className="text-[var(--accent)] font-medium"
-                      title="Voice Engine: Sarvam AI (Saaras STT + Bulbul TTS)"
-                    >
-                      sarvam-voice
-                    </span>
-                  </>
+          {(status || hasActiveByokLlm(byok)) && (() => {
+            const display = resolveActiveLlmDisplay(status, byok);
+            const hasVoice = Boolean(status?.stt_configured || byok.sarvamApiKey.trim());
+            const voiceTitle = byok.sarvamApiKey.trim()
+              ? "Voice Engine: Sarvam AI (BYOK)"
+              : "Voice Engine: Sarvam AI (Saaras STT + Bulbul TTS)";
+
+            return (
+              <div suppressHydrationWarning className="flex items-center justify-between text-[10px] font-mono-tech">
+                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                  <span
+                    className={`truncate ${
+                      display.configured
+                        ? "text-[var(--status-success)] font-medium"
+                        : "text-[var(--status-warning)]"
+                    }`}
+                    title={
+                      display.isByok
+                        ? `Active BYOK LLM: ${display.providerLabel} (${display.modelName})`
+                        : `LLM Generator: ${display.providerId || "unknown"} (${display.modelName})`
+                    }
+                  >
+                    {display.sidebarLabel}
+                  </span>
+                  {hasVoice && (
+                    <>
+                      <span className="text-[var(--text-muted)] opacity-60 shrink-0">·</span>
+                      <span
+                        className="text-[var(--accent)] font-medium shrink-0"
+                        title={voiceTitle}
+                      >
+                        sarvam-voice
+                      </span>
+                    </>
+                  )}
+                </div>
+                {status && (
+                  <span className="text-[var(--text-muted)] shrink-0 ml-1.5">
+                    {status.embedding_dimension}d
+                  </span>
                 )}
               </div>
-              <span className="text-[var(--text-muted)] shrink-0 ml-1.5">
-                {status.embedding_dimension}d
-              </span>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* User Account Menu with popover + small theme toggle */}

@@ -242,3 +242,45 @@ html.theme-switching *::after {
   animation-duration: 220ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Engaging SAMVAD Pipeline Loader Animations */
+@keyframes samvad-dot-wave {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}
+
+.samvad-dot-1 {
+  animation: samvad-dot-wave 1.15s ease-in-out infinite 0ms;
+}
+.samvad-dot-2 {
+  animation: samvad-dot-wave 1.15s ease-in-out infinite 160ms;
+}
+.samvad-dot-3 {
+  animation: samvad-dot-wave 1.15s ease-in-out infinite 320ms;
+}
+
+@keyframes samvad-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.samvad-skeleton-bar {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface) 20%,
+    var(--bg-hover) 50%,
+    var(--bg-surface) 80%
+  );
+  background-size: 200% 100%;
+  animation: samvad-shimmer 1.6s ease-in-out infinite;
+}

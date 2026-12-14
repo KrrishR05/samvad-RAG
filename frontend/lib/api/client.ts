@@ -20,6 +20,7 @@ import type {
   QueryResponse,
   RetrieverStrategy,
 } from "@/types/api";
+import { getByokHeaders } from "@/lib/byok";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -70,11 +71,13 @@ export class ApiClientError extends Error {
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
   const authHeaders = getAuthHeaders();
+  const byokHeaders = getByokHeaders();
   const res = await fetch(url, {
     ...options,
     headers: {
       "Content-Type": "application/json",
       ...authHeaders,
+      ...byokHeaders,
       ...options?.headers,
     },
   });
@@ -134,6 +137,25 @@ export async function getPipelineStatus(): Promise<PipelineStatusResponse> {
   return request<PipelineStatusResponse>("/api/v1/pipeline/status");
 }
 
+export interface ByokVerifyResponse {
+  valid: boolean;
+  provider: string;
+  model: string;
+  message: string;
+}
+
+export async function verifyByokCredentials(payload: {
+  provider: string;
+  api_key: string;
+  model: string;
+  base_url: string;
+}): Promise<ByokVerifyResponse> {
+  return request<ByokVerifyResponse>("/api/v1/byok/verify", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 // ─── Query Endpoints ───
 
 export async function submitTextQuery(body: QueryRequest): Promise<QueryResponse> {
@@ -158,21 +180,23 @@ export async function submitVoiceQuery(
   if (topK !== undefined) formData.append("top_k", String(topK));
 
   const authHeaders = getAuthHeaders();
+  const byokHeaders = getByokHeaders();
   const res = await fetch(`${API_BASE}/api/v1/voice/query`, {
     method: "POST",
     headers: {
       ...authHeaders,
+      ...byokHeaders,
     },
     body: formData,
   });
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiClientError(
-      body?.error?.message || `Voice request failed: ${res.status}`,
-      res.status,
-      body?.error?.code
-    );
+    const detailMessage =
+      body?.error?.message ||
+      (typeof body?.detail === "string" ? body.detail : null) ||
+      `Voice request failed: ${res.status}`;
+    throw new ApiClientError(detailMessage, res.status, body?.error?.code);
   }
 
   return res.json() as Promise<QueryResponse>;
@@ -182,19 +206,23 @@ export async function synthesizeSpeech(
   text: string,
   language?: string
 ): Promise<Blob> {
+  const byokHeaders = getByokHeaders();
   const res = await fetch(`${API_BASE}/api/v1/voice/speak`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...byokHeaders,
+    },
     body: JSON.stringify({ text, language }),
   });
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiClientError(
-      body?.error?.message || `TTS failed: ${res.status}`,
-      res.status,
-      body?.error?.code
-    );
+    const detailMessage =
+      body?.error?.message ||
+      (typeof body?.detail === "string" ? body.detail : null) ||
+      `TTS failed: ${res.status}`;
+    throw new ApiClientError(detailMessage, res.status, body?.error?.code);
   }
 
   return res.blob();

@@ -1,11 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { getPipelineStatus, healthCheck } from "@/lib/api/client";
 import type { HealthResponse, PipelineStatusResponse } from "@/types/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
 import { RefreshIcon } from "@/components/ui/Icons";
+import {
+  DEFAULT_BYOK_CONFIG,
+  loadByokConfig,
+  resolveActiveLlmDisplay,
+  type ByokConfig,
+} from "@/lib/byok";
 
 interface StageInfo {
   id: string;
@@ -179,11 +185,42 @@ export default function ArchitecturePage() {
   const [fetchedStatus, setFetchedStatus] = useState<PipelineStatusResponse | null>(null);
   const status = fetchedStatus ?? kbStatus;
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [selectedStage, setSelectedStage] = useState<StageInfo>(PIPELINE_STAGES[0]);
+  const [byok, setByok] = useState<ByokConfig>({ ...DEFAULT_BYOK_CONFIG });
+  const [selectedStageId, setSelectedStageId] = useState<string>(PIPELINE_STAGES[0].id);
   const [probing, setProbing] = useState(false);
   const [probeLatency, setProbeLatency] = useState<number | null>(null);
 
+  const llmDisplay = resolveActiveLlmDisplay(status, byok);
+
+  const stages = useMemo(
+    () =>
+      PIPELINE_STAGES.map((stg) =>
+        stg.id === "generator"
+          ? {
+              ...stg,
+              provider: llmDisplay.isByok
+                ? `${llmDisplay.providerLabel} — ${llmDisplay.modelName}`
+                : status?.llm_model
+                ? `${llmDisplay.providerLabel} (${status.llm_model})`
+                : stg.provider,
+            }
+          : stg.id === "stt" || stg.id === "tts"
+          ? {
+              ...stg,
+              provider: byok.sarvamApiKey.trim()
+                ? `${stg.provider} · BYOK`
+                : stg.provider,
+            }
+          : stg
+      ),
+    [llmDisplay.isByok, llmDisplay.providerLabel, llmDisplay.modelName, status?.llm_model, byok.sarvamApiKey]
+  );
+
+  const selectedStage =
+    stages.find((s) => s.id === selectedStageId) ?? stages[0];
+
   const fetchStatus = () => {
+    setByok(loadByokConfig());
     Promise.allSettled([getPipelineStatus(), healthCheck()]).then(([p, h]) => {
       if (p.status === "fulfilled") setFetchedStatus(p.value);
       if (h.status === "fulfilled") setHealth(h.value);
@@ -192,6 +229,12 @@ export default function ArchitecturePage() {
 
   useEffect(() => {
     fetchStatus();
+    window.addEventListener("samvad-byok-updated", fetchStatus);
+    window.addEventListener("storage", fetchStatus);
+    return () => {
+      window.removeEventListener("samvad-byok-updated", fetchStatus);
+      window.removeEventListener("storage", fetchStatus);
+    };
   }, []);
 
   const handleRunProbe = async () => {
@@ -261,11 +304,11 @@ export default function ArchitecturePage() {
               <span className="text-[10px] font-mono-tech uppercase text-[var(--text-muted)] tracking-wider block">
                 LLM Synthesizer
               </span>
-              <span className="text-sm font-bold text-[var(--accent)] block truncate">
-                {status?.llm_model || "Gemini 3.5 Flash Lite"}
+              <span className="text-sm font-bold text-[var(--status-success)] block truncate">
+                {llmDisplay.modelName}
               </span>
-              <span className="text-[11px] text-[var(--text-secondary)] block">
-                {status?.llm_provider || "Google Gemini"} &middot; Active
+              <span className="text-[11px] text-[var(--text-secondary)] block truncate">
+                {llmDisplay.providerLabel} &middot; Active
               </span>
             </div>
 
@@ -285,7 +328,7 @@ export default function ArchitecturePage() {
               <span className="text-[10px] font-mono-tech uppercase text-[var(--text-muted)] tracking-wider block">
                 Indic Voice Engine
               </span>
-              <span className="text-sm font-bold text-[var(--brand-mint)] block">
+              <span className="text-sm font-bold text-[var(--accent)] block">
                 Sarvam AI v3
               </span>
               <span className="text-[11px] text-[var(--text-secondary)] block">
@@ -325,13 +368,13 @@ export default function ArchitecturePage() {
 
             {/* Stage Nodes Flow */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 pt-2">
-              {PIPELINE_STAGES.map((stg) => {
+              {stages.map((stg) => {
                 const isSelected = selectedStage.id === stg.id;
                 return (
                   <button
                     key={stg.id}
                     type="button"
-                    onClick={() => setSelectedStage(stg)}
+                    onClick={() => setSelectedStageId(stg.id)}
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer relative overflow-hidden group ${
                       isSelected
                         ? "border-[var(--accent)] bg-[var(--accent-soft)] shadow-md"

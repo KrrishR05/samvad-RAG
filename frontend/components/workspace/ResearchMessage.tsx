@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { QueryResponse, RetrieverStrategy } from "@/types/api";
 import { AlertIcon, CheckIcon, CopyIcon, SpeakerIcon } from "@/components/ui/Icons";
@@ -16,6 +16,7 @@ export interface ResearchTurn {
   createdAt: string;
   response?: QueryResponse | null;
   error?: string | null;
+  errorStatusCode?: number;
   isLoading?: boolean;
 }
 
@@ -49,6 +50,57 @@ function formatAnswerForClipboard(markdown: string): string {
     // Collapse excess blank lines
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+const LOADING_PHASES = [
+  "Analyzing script & query intent",
+  "Searching BM25 + 128d semantic vectors",
+  "Synthesizing grounded answer with citations",
+  "Verifying evidence & guardrails",
+];
+
+function SamvadPipelineLoader() {
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    const start = performance.now();
+    const id = window.setInterval(() => {
+      setElapsedMs(performance.now() - start);
+    }, 150);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const phaseIdx =
+    elapsedMs < 650 ? 0 : elapsedMs < 1400 ? 1 : elapsedMs < 3200 ? 2 : 3;
+
+  return (
+    <div className="py-1.5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          {/* 3-dot bouncing purple wave */}
+          <div className="flex items-center gap-1 pt-0.5" aria-hidden="true">
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)] samvad-dot-1" />
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)] samvad-dot-2" />
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)] samvad-dot-3" />
+          </div>
+
+          <span className="text-xs font-medium text-[var(--text-primary)]">
+            {LOADING_PHASES[phaseIdx]}...
+          </span>
+        </div>
+
+        <span className="text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)]">
+          LIVE · {(elapsedMs / 1000).toFixed(1)}s
+        </span>
+      </div>
+
+      {/* Subtle SAMVAD shimmer lines */}
+      <div className="space-y-2 pt-0.5">
+        <div className="h-2.5 w-11/12 rounded-full samvad-skeleton-bar border border-[var(--border-subtle)]/50" />
+        <div className="h-2.5 w-3/4 rounded-full samvad-skeleton-bar border border-[var(--border-subtle)]/50" />
+      </div>
+    </div>
+  );
 }
 
 export function ResearchMessage({
@@ -141,23 +193,50 @@ export function ResearchMessage({
 
       {/* Answer / Loading / Error Body */}
       <div className="px-5 py-4 space-y-4">
-        {turn.isLoading && (
-          <div className="flex items-center gap-3 py-2 text-sm text-[var(--text-secondary)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse" />
-            <span>Running retrieval and evidence grounding pipeline...</span>
-          </div>
-        )}
+        {turn.isLoading && <SamvadPipelineLoader />}
 
         {turn.error && !turn.isLoading && (
-          <div className="rounded-lg border border-[var(--status-error)]/30 bg-[var(--status-error-soft)] px-4 py-3 flex items-start gap-2.5 text-sm text-[var(--text-primary)]">
-            <AlertIcon className="w-4 h-4 text-[var(--status-error)] shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium text-xs uppercase tracking-wider font-mono-tech text-[var(--status-error)]">
-                Request Failed
-              </p>
-              <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{turn.error}</p>
+          turn.errorStatusCode === 429 ||
+          turn.error.toLowerCase().includes("high traffic") ||
+          turn.error.toLowerCase().includes("limit") ? (
+            <div className="rounded-xl border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-4 py-3.5 space-y-3 text-sm text-[var(--text-primary)]">
+              <div className="flex items-start gap-2.5">
+                <AlertIcon className="w-4 h-4 text-[var(--status-warning)] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-xs uppercase tracking-wider font-mono-tech text-[var(--status-warning)]">
+                    Free-Tier Capacity Notice
+                  </p>
+                  <p className="mt-1 text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                    {turn.error}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pl-6">
+                <Link
+                  href="/settings?tab=diagnostics"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white hover:opacity-95 transition-opacity shadow-xs"
+                >
+                  <span>Connect Your Own API Key (Unlimited)</span>
+                </Link>
+                <Link
+                  href="/settings?tab=plan"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:border-[var(--accent)] transition-colors"
+                >
+                  <span>Join Pro Waitlist</span>
+                </Link>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="rounded-lg border border-[var(--status-error)]/30 bg-[var(--status-error-soft)] px-4 py-3 flex items-start gap-2.5 text-sm text-[var(--text-primary)]">
+              <AlertIcon className="w-4 h-4 text-[var(--status-error)] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium text-xs uppercase tracking-wider font-mono-tech text-[var(--status-error)]">
+                  Request Failed
+                </p>
+                <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{turn.error}</p>
+              </div>
+            </div>
+          )
         )}
 
         {resp && !turn.isLoading && (

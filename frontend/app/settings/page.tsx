@@ -2,7 +2,7 @@
 
 import React, { startTransition, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { getPipelineStatus, healthCheck } from "@/lib/api/client";
+import { getPipelineStatus, healthCheck, verifyByokCredentials } from "@/lib/api/client";
 import type {
   HealthResponse,
   PipelineStatusResponse,
@@ -12,6 +12,18 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { useAuth } from "@/context/AuthContext";
 import { getWaitlistStatus, joinProWaitlist } from "@/lib/api/auth";
+import {
+  BYOK_PROVIDERS,
+  clearByokConfig,
+  DEFAULT_BYOK_CONFIG,
+  detectKeyProviderMismatch,
+  hasActiveByokLlm,
+  loadByokConfig,
+  resolveActiveLlmDisplay,
+  saveByokConfig,
+  type ByokConfig,
+  type ByokProvider,
+} from "@/lib/byok";
 
 const PREFS_KEY = "samvad_workbench_prefs_v1";
 
@@ -46,6 +58,15 @@ function SettingsContent() {
   const [waitlistMsg, setWaitlistMsg] = useState<string | null>(null);
   const [waitlistLoading, setWaitlistLoading] = useState(false);
 
+  // BYOK (Bring Your Own Key) state
+  const [byok, setByok] = useState<ByokConfig>({ ...DEFAULT_BYOK_CONFIG });
+  const [savedByokSnapshot, setSavedByokSnapshot] = useState<ByokConfig>({ ...DEFAULT_BYOK_CONFIG });
+  const [showLlmKey, setShowLlmKey] = useState(false);
+  const [showSarvamKey, setShowSarvamKey] = useState(false);
+  const [byokNotice, setByokNotice] = useState<"saved" | "reset" | null>(null);
+  const [byokError, setByokError] = useState<string | null>(null);
+  const [byokVerifying, setByokVerifying] = useState(false);
+
   useEffect(() => {
     const tabParam = searchParams.get("tab") as SettingsTab;
     if (tabParam && ["general", "account", "plan", "diagnostics"].includes(tabParam)) {
@@ -69,15 +90,23 @@ function SettingsContent() {
     }
   }, [user]);
 
-  useEffect(() => {
+  const refreshDiagnostics = () => {
     Promise.allSettled([healthCheck(), getPipelineStatus()]).then(
       ([h, p]) => {
         if (h.status === "fulfilled") setHealth(h.value);
         if (p.status === "fulfilled") setStatus(p.value);
       }
     );
+  };
+
+  useEffect(() => {
+    refreshDiagnostics();
+    window.addEventListener("samvad-byok-updated", refreshDiagnostics);
 
     const id = window.setTimeout(() => {
+      const loaded = loadByokConfig();
+      setByok(loaded);
+      setSavedByokSnapshot(loaded);
       try {
         const raw = window.localStorage.getItem(PREFS_KEY);
         if (raw) {
@@ -97,7 +126,10 @@ function SettingsContent() {
         // Ignore storage errors
       }
     }, 0);
-    return () => window.clearTimeout(id);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("samvad-byok-updated", refreshDiagnostics);
+    };
   }, []);
 
   const savePrefs = (
@@ -126,6 +158,111 @@ function SettingsContent() {
     await updateProfile({ name: editName.trim() });
     setNameSaved(true);
     setTimeout(() => setNameSaved(false), 2000);
+  };
+
+  const selectedByokMeta =
+    BYOK_PROVIDERS.find((p) => p.id === byok.provider) ?? BYOK_PROVIDERS[0];
+  const isByokActive = hasActiveByokLlm(savedByokSnapshot);
+  const activeLlmDisplay = resolveActiveLlmDisplay(status, savedByokSnapshot);
+  const mismatchProviderId = detectKeyProviderMismatch(byok.provider, byok.apiKey);
+  const mismatchMeta = mismatchProviderId
+    ? BYOK_PROVIDERS.find((p) => p.id === mismatchProviderId) ?? null
+    : null;
+  const missingRequiredKey =
+    byok.provider !== "default" &&
+    selectedByokMeta.requiresKey &&
+    !byok.apiKey.trim();
+  const missingModel = byok.provider !== "default" && !byok.model.trim();
+  const canSaveByok =
+    !byokVerifying &&
+    !missingRequiredKey &&
+    !missingModel &&
+    !mismatchProviderId;
+
+  const handleSelectByokProvider = (provider: ByokProvider) => {
+    const meta = BYOK_PROVIDERS.find((p) => p.id === provider);
+    setByokError(null);
+    setByok((prev) => ({
+      ...prev,
+      provider,
+      model: meta?.defaultModel ?? "",
+      baseUrl: meta?.defaultBaseUrl ?? "",
+    }));
+  };
+
+  const handleSwitchToDetectedProvider = (targetProvider: ByokProvider) => {
+    const meta = BYOK_PROVIDERS.find((p) => p.id === targetProvider);
+    setByokError(null);
+    setByok((prev) => ({
+      ...prev,
+      provider: targetProvider,
+      model: meta?.defaultModel ?? "",
+      baseUrl: meta?.defaultBaseUrl ?? "",
+    }));
+  };
+
+  const handleSaveByok = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setByokError(null);
+
+    if (missingRequiredKey) {
+      setByokError(`Please enter your ${selectedByokMeta.label} API key before saving.`);
+      return;
+    }
+    if (mismatchProviderId && mismatchMeta) {
+      setByokError(
+        `API key mismatch: this looks like a ${mismatchMeta.label} key, not ${selectedByokMeta.label}.`
+      );
+      return;
+    }
+    if (missingModel) {
+      setByokError("Please enter a valid model name.");
+      return;
+    }
+
+    const cleaned: ByokConfig = {
+      ...byok,
+      apiKey: byok.apiKey.trim(),
+      model: byok.model.trim(),
+      baseUrl: byok.baseUrl.trim(),
+      sarvamApiKey: byok.sarvamApiKey.trim(),
+    };
+
+    if (cleaned.provider !== "default") {
+      setByokVerifying(true);
+      try {
+        await verifyByokCredentials({
+          provider: cleaned.provider,
+          api_key: cleaned.apiKey,
+          model: cleaned.model,
+          base_url: cleaned.baseUrl,
+        });
+      } catch (err) {
+        setByokError(
+          err instanceof Error
+            ? err.message
+            : "Could not verify your API key with the selected provider."
+        );
+        setByokVerifying(false);
+        return;
+      }
+      setByokVerifying(false);
+    }
+
+    saveByokConfig(cleaned);
+    setByok(cleaned);
+    setSavedByokSnapshot(cleaned);
+    setByokNotice("saved");
+    setTimeout(() => setByokNotice(null), 2500);
+  };
+
+  const handleResetByok = () => {
+    clearByokConfig();
+    setByokError(null);
+    setByok({ ...DEFAULT_BYOK_CONFIG });
+    setSavedByokSnapshot({ ...DEFAULT_BYOK_CONFIG });
+    setByokNotice("reset");
+    setTimeout(() => setByokNotice(null), 2200);
   };
 
   const handleWaitlistClick = async () => {
@@ -497,7 +634,7 @@ function SettingsContent() {
                         Active tier enabled for all verified researchers.
                       </p>
                       <ul className="text-xs text-[var(--text-secondary)] space-y-2 mb-4">
-                        <li className="flex items-center gap-2">✓ 1,500 daily requests (Gemini 3.5 Flash Lite)</li>
+                        <li className="flex items-center gap-2">✓ Daily free-tier access + Unlimited with BYOK</li>
                         <li className="flex items-center gap-2">✓ Native Indic Voice STT/TTS (Sarvam AI)</li>
                         <li className="flex items-center gap-2">✓ Hybrid RRF (BM25 + Dense vector search)</li>
                         <li className="flex items-center gap-2">✓ Transparent clickable evidence citations</li>
@@ -584,6 +721,236 @@ function SettingsContent() {
           {/* TAB 4: BACKEND & MODELS */}
           {activeTab === "diagnostics" && (
             <div className="space-y-5">
+              {/* Bring Your Own Key (BYOK) — Unlimited Access */}
+              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-xs font-mono-tech uppercase tracking-wider text-[var(--text-muted)]">
+                        Bring Your Own Key (BYOK)
+                      </h3>
+                      <span
+                        className={`text-[10px] font-mono-tech px-2 py-0.5 rounded-full border font-semibold ${
+                          isByokActive
+                            ? "bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30"
+                            : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)]"
+                        }`}
+                      >
+                        {isByokActive
+                          ? `VERIFIED & ACTIVE: ${activeLlmDisplay.sidebarLabel}`
+                          : "USING SAMVAD FREE TIER"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                      Connect your own API key or local endpoint for unlimited queries without free-tier caps.
+                      Keys stay strictly in your browser (<code className="font-mono-tech text-[11px]">localStorage</code>) and are never stored on SAMVAD servers.
+                    </p>
+                  </div>
+                  {byokNotice && (
+                    <span className="text-[11px] font-mono-tech px-2.5 py-1 rounded-md bg-[var(--status-success-soft)] text-[var(--status-success)] border border-[var(--status-success)]/30">
+                      {byokNotice === "saved" ? "BYOK Saved" : "Reset to Free Tier"}
+                    </span>
+                  )}
+                </div>
+
+                <form onSubmit={handleSaveByok} className="space-y-4">
+                  {/* Provider Selector Grid */}
+                  <div>
+                    <label className="block text-[11px] font-mono-tech uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                      Select LLM Provider
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                      {BYOK_PROVIDERS.map((p) => {
+                        const selected = byok.provider === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleSelectByokProvider(p.id)}
+                            className={`text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer ${
+                              selected
+                                ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)] shadow-xs"
+                                : "bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-semibold truncate">
+                                {p.label}
+                              </span>
+                              <span
+                                className={`text-[9px] font-mono-tech px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                                  selected
+                                    ? "bg-[var(--accent)] text-white"
+                                    : "bg-[var(--bg-panel)] text-[var(--text-muted)] border border-[var(--border-subtle)]"
+                                }`}
+                              >
+                                {p.badge}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Provider Credentials & Model Inputs */}
+                  {byok.provider !== "default" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-mono-tech uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                          {selectedByokMeta.label} API Key{" "}
+                          {selectedByokMeta.requiresKey ? "(Required)" : "(Optional)"}
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showLlmKey ? "text" : "password"}
+                            value={byok.apiKey}
+                            onChange={(e) => {
+                              setByokError(null);
+                              setByok((prev) => ({ ...prev, apiKey: e.target.value }));
+                            }}
+                            placeholder={selectedByokMeta.keyPlaceholder}
+                            autoComplete="off"
+                            className={`w-full px-3 py-2 pr-14 rounded-lg bg-[var(--bg-surface)] border text-xs font-mono-tech text-[var(--text-primary)] outline-none transition-colors ${
+                              mismatchProviderId
+                                ? "border-[var(--status-error)] focus:border-[var(--status-error)]"
+                                : "border-[var(--border-subtle)] focus:border-[var(--accent)]"
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowLlmKey((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                          >
+                            {showLlmKey ? "Hide" : "Show"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-mono-tech uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                          Model Name
+                        </label>
+                        <input
+                          type="text"
+                          value={byok.model}
+                          onChange={(e) =>
+                            setByok((prev) => ({ ...prev, model: e.target.value }))
+                          }
+                          placeholder={selectedByokMeta.defaultModel || "model-id"}
+                          className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent)] text-xs font-mono-tech text-[var(--text-primary)] outline-none transition-colors"
+                        />
+                      </div>
+
+                      {selectedByokMeta.showBaseUrl && (
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-mono-tech uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                            OpenAI-Compatible Base URL
+                          </label>
+                          <input
+                            type="url"
+                            value={byok.baseUrl}
+                            onChange={(e) =>
+                              setByok((prev) => ({ ...prev, baseUrl: e.target.value }))
+                            }
+                            placeholder={selectedByokMeta.defaultBaseUrl}
+                            className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent)] text-xs font-mono-tech text-[var(--text-primary)] outline-none transition-colors"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Optional Voice Key (Sarvam AI) */}
+                  <div className="pt-3 border-t border-[var(--border-subtle)]">
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-mono-tech uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                          Optional Voice Key — Sarvam AI (STT / TTS)
+                        </label>
+                        <p className="text-[11px] text-[var(--text-muted)] mb-2">
+                          Leave blank to use SAMVAD&apos;s built-in Indic voice quota, or add your own Sarvam AI key for unlimited voice queries.
+                        </p>
+                        <div className="relative">
+                          <input
+                            type={showSarvamKey ? "text" : "password"}
+                            value={byok.sarvamApiKey}
+                            onChange={(e) =>
+                              setByok((prev) => ({
+                                ...prev,
+                                sarvamApiKey: e.target.value,
+                              }))
+                            }
+                            placeholder="Optional sk_... (Sarvam AI subscription key)"
+                            autoComplete="off"
+                            className="w-full px-3 py-2 pr-14 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:border-[var(--accent)] text-xs font-mono-tech text-[var(--text-primary)] outline-none transition-colors"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowSarvamKey((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                          >
+                            {showSarvamKey ? "Hide" : "Show"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Validation / Mismatch / Verification Feedback */}
+                  {mismatchProviderId && mismatchMeta && (
+                    <div className="rounded-lg border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-[var(--text-primary)]">
+                        Key mismatch: this looks like a{" "}
+                        <strong className="text-[var(--status-warning)]">{mismatchMeta.label}</strong> key, not{" "}
+                        <strong>{selectedByokMeta.label}</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchToDetectedProvider(mismatchProviderId)}
+                        className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--accent)] text-white hover:opacity-95 transition-opacity cursor-pointer"
+                      >
+                        Switch to {mismatchMeta.label}
+                      </button>
+                    </div>
+                  )}
+
+                  {!mismatchProviderId && missingRequiredKey && (
+                    <p className="text-[11px] font-mono-tech text-[var(--status-warning)]">
+                      * Enter your {selectedByokMeta.label} API key to enable and save this provider.
+                    </p>
+                  )}
+
+                  {byokError && (
+                    <div className="rounded-lg border border-[var(--status-error)]/30 bg-[var(--status-error-soft)] px-3.5 py-2.5 text-xs text-[var(--status-error)]">
+                      {byokError}
+                    </div>
+                  )}
+
+                  {/* Save / Reset Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={handleResetByok}
+                      className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                    >
+                      Reset to SAMVAD Free
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!canSaveByok}
+                      className="px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white hover:opacity-95 transition-opacity cursor-pointer shadow-xs disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {byokVerifying
+                        ? "Verifying Key..."
+                        : byok.provider === "default"
+                        ? "Save BYOK Settings"
+                        : "Verify & Save BYOK"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+
               {/* Live Backend Configuration Readout */}
               <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-3">
                 <h3 className="text-xs font-mono-tech uppercase tracking-wider text-[var(--text-muted)]">
@@ -619,11 +986,9 @@ function SettingsContent() {
                           : "text-[var(--status-warning)]"
                       }
                     >
-                      {status
-                        ? status.llm_configured
-                          ? `${status.llm_provider}:${status.llm_model}`
-                          : "unconfigured"
-                        : "—"}
+                      {activeLlmDisplay.configured
+                        ? `${activeLlmDisplay.providerId}:${activeLlmDisplay.modelName}`
+                        : "unconfigured"}
                     </span>
                   </div>
                 </div>

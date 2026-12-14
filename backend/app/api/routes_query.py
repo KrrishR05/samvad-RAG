@@ -7,16 +7,101 @@ Text-based query endpoint.
 from __future__ import annotations
 
 import json
-from fastapi import APIRouter, Depends, Request
+from typing import Optional
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from app.api.routes_documents import get_request_user_id
+from app.api.usage_limiter import (
+    build_usage_subject,
+    extract_byok_overrides,
+    get_usage_limiter,
+)
+from app.core.config import get_settings
 from app.core.logging import current_request_id, sanitize_request_id
+from app.generation.generator import (
+    GeminiGenerator,
+    create_generator_from_override,
+)
 from app.pipeline.orchestrator import get_orchestrator
 from app.schemas.request import QueryRequest
 from app.schemas.response import QueryResponse
 
 router = APIRouter(prefix="/api/v1", tags=["query"])
+
+
+class ByokVerifyRequest(BaseModel):
+    provider: str = Field(..., min_length=1)
+    api_key: Optional[str] = Field(default="")
+    model: Optional[str] = Field(default="")
+    base_url: Optional[str] = Field(default="")
+
+
+@router.post(
+    "/byok/verify",
+    summary="Verify a user's BYOK LLM provider, API key, and model before saving",
+)
+async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, object]:
+    """Perform a lightweight credential & reachability check without persisting anything."""
+    settings = get_settings()
+    gen = create_generator_from_override(
+        settings,
+        provider=payload.provider,
+        api_key=payload.api_key,
+        model=payload.model or "",
+        base_url=payload.base_url or "",
+    )
+    if gen is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provider, API key (when required), and model name must all be filled.",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            if isinstance(gen, GeminiGenerator):
+                resp = await client.get(
+                    f"{gen.base_url}/models/{gen.model_name}",
+                    headers={"x-goog-api-key": gen.api_key},
+                )
+            else:
+                headers = {"Content-Type": "application/json"}
+                if gen.api_key:
+                    headers["Authorization"] = f"Bearer {gen.api_key}"
+                resp = await client.get(f"{gen.base_url}/models", headers=headers)
+
+            if resp.status_code in (401, 403):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail=f"Invalid API key for '{gen.provider_name}'. Please verify you copied the right key.",
+                )
+            if resp.status_code == 404 and isinstance(gen, GeminiGenerator):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Model '{gen.model_name}' was not found on Google Gemini.",
+                )
+            if resp.status_code >= 400 and resp.status_code != 404:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Provider '{gen.provider_name}' returned HTTP {resp.status_code}. Check your key and model.",
+                )
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach {gen.provider_name} endpoint ({exc}). Verify Base URL and network access.",
+        ) from exc
+
+    return {
+        "valid": True,
+        "provider": gen.provider_name,
+        "model": gen.model_name,
+        "message": f"Verified connection to {gen.provider_name} ({gen.model_name}).",
+    }
 
 
 @router.post(
@@ -42,6 +127,20 @@ async def submit_query(
     )
     token = current_request_id.set(rid)
     try:
+        settings = get_settings()
+        llm_override, _ = extract_byok_overrides(request)
+        gen_override = (
+            create_generator_from_override(settings, **llm_override)
+            if llm_override
+            else None
+        )
+        get_usage_limiter().check_and_consume(
+            "text",
+            build_usage_subject(request, user_id),
+            has_byok=gen_override is not None,
+            settings=settings,
+            request_id=rid,
+        )
         orchestrator = get_orchestrator()
         return await orchestrator.run_text_query(
             query=body.query,
@@ -51,6 +150,7 @@ async def submit_query(
             top_k=body.top_k,
             user_id=user_id,
             history=body.history,
+            generator_override=gen_override,
         )
     finally:
         current_request_id.reset(token)

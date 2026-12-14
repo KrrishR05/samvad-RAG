@@ -211,6 +211,10 @@ class Settings(BaseSettings):
         default=None,
         description="Optional API key required for non-public API endpoints (X-API-Key or Bearer token)",
     )
+    admin_api_key: Optional[str] = Field(
+        default=None,
+        description="Optional admin API key for waitlist inspection and CSV export",
+    )
     enable_rate_limiting: bool = Field(
         default=False,
         description="Enable client IP rate limiting",
@@ -224,6 +228,30 @@ class Settings(BaseSettings):
         default=20,
         gt=0,
         description="Maximum requests per minute per IP for voice TTS/STT",
+    )
+    enable_usage_limits: bool = Field(
+        default=False,
+        description="Enable toggleable free-tier per-user daily and RPM usage limits (bypassed when user supplies BYOK)",
+    )
+    free_daily_text_limit: int = Field(
+        default=20,
+        gt=0,
+        description="Maximum daily text RAG queries per free-tier user without BYOK",
+    )
+    free_daily_voice_limit: int = Field(
+        default=5,
+        gt=0,
+        description="Maximum daily voice RAG queries per free-tier user without BYOK",
+    )
+    free_rpm_text_limit: int = Field(
+        default=5,
+        gt=0,
+        description="Maximum text RAG queries per minute per free-tier user without BYOK",
+    )
+    free_rpm_voice_limit: int = Field(
+        default=2,
+        gt=0,
+        description="Maximum voice RAG queries per minute per free-tier user without BYOK",
     )
 
     # --- Logging ---
