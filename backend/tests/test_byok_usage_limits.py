@@ -6,7 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.usage_limiter import UsageLimiter
-from app.core.auth_store import AuthStore
+from app.core.auth_store import AuthStore, get_auth_store
 from app.core.config import Environment, Settings
 from app.core.errors import RateLimitError
 from app.db.connection import DatabaseManager
@@ -83,8 +83,8 @@ async def test_waitlist_list_and_csv_export(tmp_path, monkeypatch):
     store.add_to_waitlist("alice@example.com", name="Alice")
     store.add_to_waitlist("bob@example.com", name="Bob")
 
-    monkeypatch.setattr("app.api.routes_auth.get_auth_store", lambda: store)
     app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         res_json = await client.get("/api/v1/auth/waitlist/entries")
