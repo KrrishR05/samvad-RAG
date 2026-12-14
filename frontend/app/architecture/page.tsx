@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { getPipelineStatus, healthCheck } from "@/lib/api/client";
 import type { HealthResponse, PipelineStatusResponse } from "@/types/api";
 import { AppShell } from "@/components/layout/AppShell";
@@ -192,28 +192,24 @@ export default function ArchitecturePage() {
 
   const llmDisplay = resolveActiveLlmDisplay(status, byok);
 
-  const stages = useMemo(
-    () =>
-      PIPELINE_STAGES.map((stg) =>
-        stg.id === "generator"
-          ? {
-              ...stg,
-              provider: llmDisplay.isByok
-                ? `${llmDisplay.providerLabel} — ${llmDisplay.modelName}`
-                : status?.llm_model
-                ? `${llmDisplay.providerLabel} (${status.llm_model})`
-                : stg.provider,
-            }
-          : stg.id === "stt" || stg.id === "tts"
-          ? {
-              ...stg,
-              provider: byok.sarvamApiKey.trim()
-                ? `${stg.provider} · BYOK`
-                : stg.provider,
-            }
-          : stg
-      ),
-    [llmDisplay.isByok, llmDisplay.providerLabel, llmDisplay.modelName, status?.llm_model, byok.sarvamApiKey]
+  const stages = PIPELINE_STAGES.map((stg) =>
+    stg.id === "generator"
+      ? {
+          ...stg,
+          provider: llmDisplay.isByok
+            ? `${llmDisplay.providerLabel} — ${llmDisplay.modelName}`
+            : status?.llm_model
+            ? `${llmDisplay.providerLabel} (${status.llm_model})`
+            : stg.provider,
+        }
+      : stg.id === "stt" || stg.id === "tts"
+      ? {
+          ...stg,
+          provider: byok.sarvamApiKey.trim()
+            ? `${stg.provider} · BYOK`
+            : stg.provider,
+        }
+      : stg
   );
 
   const selectedStage =
@@ -228,10 +224,11 @@ export default function ArchitecturePage() {
   };
 
   useEffect(() => {
-    fetchStatus();
+    const initialFetch = window.setTimeout(fetchStatus, 0);
     window.addEventListener("samvad-byok-updated", fetchStatus);
     window.addEventListener("storage", fetchStatus);
     return () => {
+      window.clearTimeout(initialFetch);
       window.removeEventListener("samvad-byok-updated", fetchStatus);
       window.removeEventListener("storage", fetchStatus);
     };
