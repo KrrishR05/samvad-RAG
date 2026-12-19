@@ -1,14 +1,32 @@
-# SAMVAD | संवाद
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/samvad-logo-dark.jpg" />
+    <source media="(prefers-color-scheme: light)" srcset="frontend/public/samvad-logo.png" />
+    <img src="frontend/public/samvad-logo-dark.jpg" alt="SAMVAD | संवाद — Intelligence Through Evidence" width="520" />
+  </picture>
 
-> **Intelligence Through Evidence — Voice-First, Evidence-Grounded Multilingual RAG Platform**
+  <h1>SAMVAD | संवाद</h1>
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Next.js](https://img.shields.io/badge/Next.js-App%20Router-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector%20%2B%20RLS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+  <p><strong>Intelligence Through Evidence</strong></p>
+  <p>
+    A voice-first, evidence-grounded multilingual RAG platform for Indic and English research workflows.
+  </p>
 
-**SAMVAD (संवाद)** is a full-stack, voice-first Retrieval-Augmented Generation (RAG) platform engineered for multilingual and Indic-language research workflows. It combines hybrid Reciprocal Rank Fusion (BM25 + dense vector search), two-stage reranking, fail-closed hallucination guardrails, multi-tenant cloud persistence, and real-time pipeline observability into a unified research workspace.
+  <p>
+    <a href="#quick-start">Quick Start</a> •
+    <a href="#key-capabilities">Capabilities</a> •
+    <a href="#api-reference">API Reference</a> •
+    <a href="docs/architecture.md">Architecture</a>
+  </p>
+
+  [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+  [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+  [![Next.js](https://img.shields.io/badge/Next.js-App%20Router-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
+  [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+  [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector%20%2B%20RLS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+</div>
+
+**SAMVAD (संवाद)** is a full-stack, voice-first Retrieval-Augmented Generation (RAG) platform engineered for multilingual and Indic-language research workflows. It combines hybrid Reciprocal Rank Fusion (BM25 + dense vector search), two-stage reranking, fail-closed hallucination guardrails, Universal BYOK (Bring Your Own Key), multi-tenant cloud persistence, and real-time pipeline observability into a unified research workspace.
 
 ---
 
@@ -24,8 +42,10 @@
   Ingests `PDF`, `DOCX`, `Markdown`, `TXT`, `HTML`, and `JSON` documents with SHA-256 deduplication and configurable chunking strategies (`sliding_window`, `semantic`, `whole_passage`). Backed by **Supabase PostgreSQL (`pgvector`)** with **Row-Level Security (RLS)** and per-user isolation, plus a local SQLite fallback for offline development.
 - **Interactive Research Workspace & Live Observability**  
   Next.js workspace featuring persistent Knowledge Base state, clickable inline citations, an interactive **Evidence & Pipeline Inspector**, Server-Sent Events (SSE) stage streaming, session management, and real-time **P50 / P70 / P100** latency telemetry.
+- **Universal Bring Your Own Key (BYOK) & Free-Tier Protection**  
+  Supports **Google Gemini, OpenAI, Groq, OpenRouter, Ollama, and Custom OpenAI-Compatible** endpoints (plus optional Sarvam AI voice keys) stored strictly in browser `localStorage` and verified live before activation—bypassing toggleable free-tier rate limits at zero server cost.
 - **Automated Evaluation & Security Test Suite**  
-  Includes a built-in evaluation harness (`backend/app/evaluation/`) and **32 pytest suites** covering end-to-end orchestration, hybrid RRF, reranking, guardrails, multi-tenant document APIs, and security red-teaming.
+  Includes a built-in evaluation harness (`backend/app/evaluation/`) and **pytest suites** covering end-to-end orchestration, hybrid RRF, reranking, guardrails, BYOK & usage limits, multi-tenant document APIs, and security red-teaming.
 
 ---
 
@@ -54,7 +74,7 @@ flowchart LR
 | **Frontend** | Next.js (App Router), React, TypeScript, Tailwind CSS |
 | **Backend API** | FastAPI, Pydantic v2, Uvicorn, SSE Streaming, Custom Middleware |
 | **Retrieval & Ranking** | Okapi BM25, TF-IDF SVD (128d) / OpenAI-Compatible Embeddings, Reciprocal Rank Fusion (RRF), Reranker |
-| **LLM & Speech** | Google Gemini, OpenAI, Ollama (pluggable) · Sarvam AI (`saaras:v3` STT / `bulbul` TTS), ElevenLabs |
+| **LLM & Speech** | Google Gemini, OpenAI, Groq, OpenRouter, Ollama, Custom OpenAI-Compatible (BYOK) · Sarvam AI (`saaras:v3` STT / `bulbul:v3` TTS), ElevenLabs |
 | **Database & Security** | Supabase PostgreSQL (`pgvector`, Pooled Connections, Row-Level Security), SQLite fallback, Per-User Tenant Scoping |
 | **Observability & QA** | Structured Request-ID Logging, P50/P70/P100 Telemetry Store, Evaluation Harness, Pytest (32 test modules) |
 
@@ -79,23 +99,25 @@ samvad-rag/
 │   │   └── analytics/                     # Latency percentile visualizations
 │   ├── context/                           # AuthContext, persistent KnowledgeBaseContext
 │   ├── hooks/                             # Voice recording & client hooks
-│   └── lib/api/client.ts                  # Typed API client with tenant & auth headers
+│   └── lib/
+│       ├── api/client.ts                  # Typed API client with tenant, auth & BYOK headers
+│       └── byok.ts                        # Browser-local BYOK config & mismatch detection
 │
 ├── backend/                               # FastAPI RAG Orchestration Engine
 │   ├── app/
 │   │   ├── main.py                        # App factory, CORS, rate limiting, API middleware
-│   │   ├── api/                           # Query, Voice, Documents, Auth, Analytics, Health routes
+│   │   ├── api/                           # Query, Voice, Documents, Auth, Analytics, Usage Limiter
 │   │   ├── pipeline/                      # State machine, orchestrator, runtime index manager
 │   │   ├── ingestion/                     # Multi-format loaders, Unicode normalizer, chunker, store
 │   │   ├── retrieval/                     # BM25, dense, hybrid RRF, router, reranker, cache, compressor
 │   │   ├── embeddings/                    # Local TF-IDF SVD & OpenAI-compatible providers
-│   │   ├── generation/                    # Citation-enforced LLM generator (Gemini / OpenAI / Ollama)
+│   │   ├── generation/                    # Citation-enforced LLM generator (Gemini / OpenAI / Groq / Ollama)
 │   │   ├── speech/                        # Sarvam AI / ElevenLabs STT, TTS, transcript normalizer
 │   │   ├── guardrails/                    # Input, relevance, confidence & fail-closed guards
 │   │   ├── db/                            # Pooled PostgreSQL/SQLite manager, schema & RLS migrations
 │   │   ├── analytics/                     # Bounded telemetry store & percentile calculators
 │   │   └── evaluation/                    # Automated benchmark runner, loader, metrics & CLI
-│   ├── tests/                             # 32 pytest suites (E2E, retrieval, security, API, eval)
+│   ├── tests/                             # Pytest suites (E2E, retrieval, BYOK/limits, security, API)
 │   ├── Dockerfile
 │   └── requirements.txt
 │
@@ -134,6 +156,10 @@ Create `backend/.env` (using `.env.example` as a template):
 | `STT_PROVIDER` | Speech provider: `sarvam`, `elevenlabs`, or `gemini` | For voice features |
 | `SARVAM_API_KEY` | Sarvam AI API key for Indic STT (`saaras:v3`) & TTS (`bulbul`) | For Sarvam voice |
 | `EMBEDDING_PROVIDER` | `local_tfidf_svd` (offline default) or `openai_compatible` | No |
+| `ENABLE_USAGE_LIMITS` | Toggle per-user daily & RPM free-tier limits (`false` by default) | No |
+| `FREE_DAILY_TEXT_LIMIT` | Daily text queries per free-tier user without BYOK (`20`) | No |
+| `FREE_DAILY_VOICE_LIMIT` | Daily voice queries per free-tier user without BYOK (`5`) | No |
+| `ADMIN_API_KEY` | Admin key for Pro waitlist inspection & CSV export | No |
 | `CORS_ORIGINS` | Comma-separated allowed frontend origins | No (`http://localhost:3000`) |
 
 ### 2. Run the Backend
@@ -186,7 +212,10 @@ npm run dev
 | `DELETE` | `/api/v1/documents/{doc_id}` | Delete a document and its indexed chunks (enforces tenant ownership) |
 | `GET` | `/api/v1/analytics/summary` | Aggregate query volume, grounding rate, and stage performance |
 | `GET` | `/api/v1/analytics/latency` | P50 / P70 / P100 end-to-end and per-stage latency benchmarks |
+| `POST` | `/api/v1/byok/verify` | Verify a user's BYOK LLM provider, API key & model live before saving |
 | `POST` | `/api/v1/auth/signup` · `/login` | User registration, session login, and profile management |
+| `POST` | `/api/v1/auth/waitlist` | Join SAMVAD Pro early-access waitlist with confirmation email |
+| `GET` | `/api/v1/auth/waitlist/export.csv` | Export Pro waitlist entries as CSV (`X-Admin-Key`) |
 
 ---
 
