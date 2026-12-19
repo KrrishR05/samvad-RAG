@@ -2,20 +2,19 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="frontend/public/samvad-logo-dark.jpg" />
     <source media="(prefers-color-scheme: light)" srcset="frontend/public/samvad-logo.png" />
-    <img src="frontend/public/samvad-logo-dark.jpg" alt="SAMVAD | संवाद — Intelligence Through Evidence" width="520" />
+    <img src="frontend/public/samvad-logo-dark.jpg" alt="SAMVAD | संवाद — Intelligence Through Evidence" width="540" />
   </picture>
 
-  <h1>SAMVAD | संवाद</h1>
+  <br />
 
-  <p><strong>Intelligence Through Evidence</strong></p>
   <p>
     A voice-first, evidence-grounded multilingual RAG platform for Indic and English research workflows.
   </p>
 
   <p>
-    <a href="#quick-start">Quick Start</a> •
-    <a href="#key-capabilities">Capabilities</a> •
-    <a href="#api-reference">API Reference</a> •
+    <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+    <a href="#key-capabilities">Capabilities</a> &nbsp;·&nbsp;
+    <a href="#api-reference">API Reference</a> &nbsp;·&nbsp;
     <a href="docs/architecture.md">Architecture</a>
   </p>
 
@@ -25,6 +24,8 @@
   [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
   [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector%20%2B%20RLS-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 </div>
+
+---
 
 **SAMVAD (संवाद)** is a full-stack, voice-first Retrieval-Augmented Generation (RAG) platform engineered for multilingual and Indic-language research workflows. It combines hybrid Reciprocal Rank Fusion (BM25 + dense vector search), two-stage reranking, fail-closed hallucination guardrails, Universal BYOK (Bring Your Own Key), multi-tenant cloud persistence, and real-time pipeline observability into a unified research workspace.
 
