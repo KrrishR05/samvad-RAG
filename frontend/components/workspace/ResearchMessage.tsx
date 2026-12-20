@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { QueryResponse, RetrieverStrategy } from "@/types/api";
-import { AlertIcon, CheckIcon, CopyIcon, SpeakerIcon } from "@/components/ui/Icons";
+import { AlertIcon, CheckIcon, CopyIcon, SamvadLogo, SpeakerIcon } from "@/components/ui/Icons";
 import { synthesizeSpeech } from "@/lib/api/client";
 import { MarkdownAnswer } from "@/components/workspace/MarkdownAnswer";
 
@@ -155,13 +155,26 @@ export function ResearchMessage({
   };
 
   return (
-    <article
-      className={`rounded-xl border transition-colors shadow-sm ${
-        isInspected
-          ? "border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-md"
-          : "border-[var(--border-subtle)] bg-[var(--bg-panel)]"
-      }`}
-    >
+    <div className="relative flex items-start gap-2.5 md:block">
+      {/* SAMVAD Response Brand Emblem (floats in left gutter so card aligns pixel-perfectly with composer) */}
+      <div
+        className="shrink-0 mt-1 flex items-center justify-center md:absolute md:-left-11 md:top-1 md:mt-0"
+        title="SAMVAD | संवाद"
+      >
+        <SamvadLogo
+          className={`w-7 h-7 md:w-8 md:h-8 transition-transform ${
+            turn.isLoading ? "animate-pulse" : ""
+          }`}
+        />
+      </div>
+
+      <article
+        className={`min-w-0 flex-1 md:w-full rounded-xl border transition-colors shadow-sm ${
+          isInspected
+            ? "border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-md"
+            : "border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+        }`}
+      >
       {/* Query Strip */}
       <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
@@ -416,7 +429,8 @@ export function ResearchMessage({
           </>
         )}
       </div>
-    </article>
+      </article>
+    </div>
   );
 }
 
