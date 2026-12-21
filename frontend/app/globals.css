@@ -284,3 +284,17 @@ html.theme-switching *::after {
   background-size: 200% 100%;
   animation: samvad-shimmer 1.6s ease-in-out infinite;
 }
+
+/* Theme-aware SAMVAD wordmark swap (zero hydration flash) */
+.samvad-wm-dark {
+  display: inline-block;
+}
+.samvad-wm-light {
+  display: none;
+}
+html[data-theme="light"] .samvad-wm-dark {
+  display: none;
+}
+html[data-theme="light"] .samvad-wm-light {
+  display: inline-block;
+}

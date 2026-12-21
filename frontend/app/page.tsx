@@ -23,6 +23,7 @@ import {
   DocumentsIcon,
   InspectorToggleIcon,
   SamvadLogo,
+  SamvadWordmark,
 } from "@/components/ui/Icons";
 
 interface ResearchSession {
@@ -548,9 +549,15 @@ export default function ResearchWorkspacePage() {
               <div className="py-10 sm:py-16 space-y-8">
                 {/* Editorial Welcome Header */}
                 <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-[11px] font-mono-tech text-[var(--text-secondary)] shadow-xs">
-                    <SamvadLogo className="w-4 h-4 shrink-0" />
-                    <span>SAMVAD <span className="text-[var(--accent)] font-semibold">| संवाद</span> &mdash; Intelligence Through Evidence</span>
+                  <div className="inline-flex flex-wrap items-center gap-2.5 sm:gap-3 px-4 py-2 rounded-full bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-xs font-mono-tech text-[var(--text-secondary)] shadow-xs">
+                    <SamvadLogo className="w-5 h-5 shrink-0" />
+                    <SamvadWordmark className="h-[13.5px] w-auto shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 leading-none">
+                      <span className="text-[var(--text-muted)]">&mdash;</span>
+                      <span className="text-[var(--accent)] font-semibold">Intelligence</span>
+                      <span className="text-[var(--text-secondary)] font-medium">Through</span>
+                      <span className="text-[var(--brand-mint)] font-semibold">Evidence</span>
+                    </span>
                   </div>
                   <h2 className="font-display font-semibold text-2xl sm:text-3xl tracking-tight text-[var(--text-primary)] leading-tight">
                     Evidence-grounded answers across <span className="text-[var(--accent)]">multilingual documents</span>.

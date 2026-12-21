@@ -24,6 +24,7 @@ import {
   PipelineIcon,
   PlusIcon,
   SamvadLogo,
+  SamvadWordmark,
   SettingsIcon,
   SidebarToggleIcon,
   SunIcon,
@@ -225,18 +226,11 @@ export function AppShell({
           className="flex items-center gap-2.5 group focus:outline-none"
         >
           <SamvadLogo className="w-8 h-8 shrink-0" />
-          <div className="leading-none">
-            <div className="flex items-center gap-1.5">
-              <span className="font-display font-bold text-sm tracking-tight text-[var(--text-primary)] block">
-                SAMVAD
-              </span>
-              <span className="text-[11px] font-sans text-[var(--accent)] font-medium">
-                | संवाद
-              </span>
-            </div>
-            <div className="text-[7.5px] font-mono-tech tracking-wider uppercase mt-1 flex items-center gap-1">
-              <span className="text-[var(--text-secondary)] font-semibold">INTELLIGENCE</span>
-              <span className="text-[var(--accent)] font-bold">THROUGH</span>
+          <div className="leading-none flex flex-col justify-center">
+            <SamvadWordmark className="h-[15px] w-auto" />
+            <div className="text-[7px] font-mono-tech tracking-wider uppercase mt-1 flex items-center gap-1">
+              <span className="text-[var(--accent)] font-bold">INTELLIGENCE</span>
+              <span className="text-[var(--text-secondary)] font-semibold">THROUGH</span>
               <span className="text-[var(--brand-mint)] font-semibold">EVIDENCE</span>
             </div>
           </div>
@@ -671,14 +665,9 @@ export function AppShell({
               <SidebarToggleIcon className="w-4 h-4" />
             </button>
             {!sidebarOpen && (
-              <Link href="/" className="hidden md:flex items-center gap-1.5 mr-1 group">
+              <Link href="/" className="hidden md:flex items-center gap-2 mr-1 group">
                 <SamvadLogo className="w-5 h-5 shrink-0" />
-                <span className="font-display font-bold text-xs tracking-tight text-[var(--text-primary)]">
-                  SAMVAD
-                </span>
-                <span className="text-[10px] font-sans text-[var(--accent)] font-medium">
-                  | संवाद
-                </span>
+                <SamvadWordmark className="h-[13px] w-auto" />
               </Link>
             )}
             <h1 className="font-display font-medium text-sm text-[var(--text-primary)] truncate">

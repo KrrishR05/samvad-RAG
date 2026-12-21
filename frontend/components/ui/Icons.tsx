@@ -19,6 +19,27 @@ export function SamvadLogo({ className = "w-6 h-6" }: IconProps) {
 }
 
 /**
+ * Official SAMVAD wordmark ("SAMVAD | संवाद") extracted directly from samvad-logo-dark.jpg
+ * with theme-aware dark/light transparent variants and preserved purple divider.
+ */
+export function SamvadWordmark({ className = "h-[15px] w-auto" }: IconProps) {
+  return (
+    <>
+      <img
+        src="/samvad-wordmark-dark.png?v=2"
+        alt="SAMVAD | संवाद"
+        className={`${className} samvad-wm-dark object-contain select-none`}
+      />
+      <img
+        src="/samvad-wordmark-light.png?v=2"
+        alt="SAMVAD | संवाद"
+        className={`${className} samvad-wm-light object-contain select-none`}
+      />
+    </>
+  );
+}
+
+/**
  * Official SAMVAD full banner logo with wordmark and Indic script.
  */
 export function SamvadBrandLogo({ className = "h-7 w-auto" }: IconProps) {
