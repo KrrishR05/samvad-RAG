@@ -14,10 +14,14 @@ def client():
     return TestClient(app)
 
 
-def test_auth_signup_and_login_flow(client: TestClient):
+def test_auth_signup_and_login_flow(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     email = f"researcher.{uuid.uuid4().hex[:8]}@samvad.ai"
     password = "StrongPassword@123"
     name = "Dr. Vikram"
+    monkeypatch.setattr(
+        "app.api.routes_auth.is_password_leaked_or_weak",
+        lambda _password: (False, ""),
+    )
 
     # 1. Signup
     signup_res = client.post(
