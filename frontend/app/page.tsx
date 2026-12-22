@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/client";
 import type { PipelineStatusResponse, RetrieverStrategy } from "@/types/api";
 import { AppShell, type SidebarSessionItem } from "@/components/layout/AppShell";
+import { useAuth } from "@/context/AuthContext";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
 import { QueryComposer, type QueryComposerHandle } from "@/components/workspace/QueryComposer";
 import {
@@ -41,9 +42,17 @@ interface ResearchSession {
   pinned?: boolean;
 }
 
-const SESSIONS_KEY = "samvad_sessions_v1";
-const ACTIVE_SESSION_KEY = "samvad_active_session_id_v1";
+const SESSIONS_KEY_PREFIX = "samvad_sessions_v1";
+const ACTIVE_SESSION_KEY_PREFIX = "samvad_active_session_id_v1";
 const PREFS_KEY = "samvad_workbench_prefs_v1";
+
+function getUserSessionsKey(userScope: string): string {
+  return `${SESSIONS_KEY_PREFIX}:${userScope}`;
+}
+
+function getUserActiveSessionKey(userScope: string): string {
+  return `${ACTIVE_SESSION_KEY_PREFIX}:${userScope}`;
+}
 
 const STARTER_PROMPTS = [
   "What is SAMVAD and what are its core capabilities?",
@@ -63,6 +72,10 @@ function createEmptySession(): ResearchSession {
 }
 
 export default function ResearchWorkspacePage() {
+  const { user } = useAuth();
+  const userScope = user?.id ? user.id : "guest";
+  const loadedUserScopeRef = useRef<string | null>(null);
+
   const [sessions, setSessions] = useState<ResearchSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [sessionsHydrated, setSessionsHydrated] = useState(false);
@@ -121,7 +134,7 @@ export default function ResearchWorkspacePage() {
     }
   }, []);
 
-  // Load saved local sessions + preferences asynchronously after hydration
+  // Load preferences once on mount
   useEffect(() => {
     try {
       const rawPrefs = window.localStorage.getItem(PREFS_KEY);
@@ -143,52 +156,70 @@ export default function ResearchWorkspacePage() {
     } catch {
       // Ignore malformed local prefs
     }
+  }, []);
+
+  // Load strictly isolated workspace & sessions whenever the active user changes
+  useEffect(() => {
+    setSessionsHydrated(false);
+    loadedUserScopeRef.current = null;
+    retryVoiceTargetRef.current = null;
+    setIsReRecordingRetry(false);
+    setInspectedTurnId(null);
+    setSelectedSourceIdx(null);
+    setInspectorOpen(false);
+    setComposerQuery("");
+
+    const sessionsKey = getUserSessionsKey(userScope);
+    const activeKey = getUserActiveSessionKey(userScope);
 
     try {
-      const raw = window.localStorage.getItem(SESSIONS_KEY);
-      const savedActiveId = window.localStorage.getItem(ACTIVE_SESSION_KEY);
+      const raw = window.localStorage.getItem(sessionsKey);
+      const savedActiveId = window.localStorage.getItem(activeKey);
       if (raw) {
         const parsed = JSON.parse(raw) as ResearchSession[];
         if (Array.isArray(parsed) && parsed.length > 0) {
           setSessions(parsed);
           const matchedActive = savedActiveId ? parsed.find((s) => s.id === savedActiveId) : null;
           setActiveSessionId(matchedActive ? matchedActive.id : parsed[0].id);
+          loadedUserScopeRef.current = userScope;
           setSessionsHydrated(true);
           return;
         }
       }
     } catch {
-      // Fall back to fresh session
+      // Fall back to fresh empty workspace for this user
     }
+
     const fresh = createEmptySession();
     setSessions([fresh]);
     setActiveSessionId(fresh.id);
+    loadedUserScopeRef.current = userScope;
     setSessionsHydrated(true);
-  }, []);
+  }, [userScope]);
 
-  // Persist active session ID
+  // Persist active session ID strictly inside this user's namespace
   useEffect(() => {
-    if (!sessionsHydrated || !activeSessionId) return;
+    if (!sessionsHydrated || !activeSessionId || loadedUserScopeRef.current !== userScope) return;
     try {
-      window.localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId);
+      window.localStorage.setItem(getUserActiveSessionKey(userScope), activeSessionId);
     } catch {
       // Ignore storage errors
     }
-  }, [activeSessionId, sessionsHydrated]);
+  }, [activeSessionId, sessionsHydrated, userScope]);
 
-  // Persist local sessions
+  // Persist local sessions strictly inside this user's namespace
   useEffect(() => {
-    if (!sessionsHydrated) return;
+    if (!sessionsHydrated || loadedUserScopeRef.current !== userScope) return;
     try {
       const cleanSessions = sessions.map((s) => ({
         ...s,
         turns: s.turns.map((t) => ({ ...t, isLoading: false })),
       }));
-      window.localStorage.setItem(SESSIONS_KEY, JSON.stringify(cleanSessions));
+      window.localStorage.setItem(getUserSessionsKey(userScope), JSON.stringify(cleanSessions));
     } catch {
       // Ignore storage quota issues
     }
-  }, [sessions, sessionsHydrated]);
+  }, [sessions, sessionsHydrated, userScope]);
 
   const activeSession = useMemo(
     () => {

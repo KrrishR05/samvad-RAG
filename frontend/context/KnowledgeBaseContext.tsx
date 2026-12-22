@@ -22,7 +22,11 @@ import {
 } from "@/lib/api/client";
 import { useAuth } from "@/context/AuthContext";
 
-const PIPELINE_STATUS_CACHE_KEY = "samvad_pipeline_status_cache_v1";
+const PIPELINE_STATUS_CACHE_PREFIX = "samvad_pipeline_status_cache_v1";
+
+function getPipelineCacheKey(userId: string): string {
+  return `${PIPELINE_STATUS_CACHE_PREFIX}:${userId}`;
+}
 
 export const DEFAULT_PIPELINE_STATUS: PipelineStatusResponse = {
   retrieval_ready: false,
@@ -82,18 +86,22 @@ export function KnowledgeBaseProvider({
 
   const prevUserIdRef = useRef<string>(currentUserId);
 
-  // Restore client-cached status on mount without SSR mismatch
+  // Restore user-scoped cached status on mount / user switch without leaking another user's counts
   useEffect(() => {
     try {
-      const cached = localStorage.getItem(PIPELINE_STATUS_CACHE_KEY);
+      const cached = localStorage.getItem(getPipelineCacheKey(currentUserId));
       if (cached) {
         const parsed = JSON.parse(cached);
         // The cache is client-only state restored after mount.
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setPipelineStatus(parsed);
+      } else {
+        setPipelineStatus(DEFAULT_PIPELINE_STATUS);
       }
-    } catch {}
-  }, []);
+    } catch {
+      setPipelineStatus(DEFAULT_PIPELINE_STATUS);
+    }
+  }, [currentUserId]);
 
   const fetchKnowledgeBase = useCallback(
     async (silent = false) => {
@@ -122,7 +130,7 @@ export function KnowledgeBaseProvider({
           setPipelineStatus(pipeRes.value);
           try {
             localStorage.setItem(
-              PIPELINE_STATUS_CACHE_KEY,
+              getPipelineCacheKey(currentUserId),
               JSON.stringify(pipeRes.value)
             );
           } catch {}
@@ -136,7 +144,7 @@ export function KnowledgeBaseProvider({
         setIsLoaded(true);
       }
     },
-    []
+    [currentUserId]
   );
 
   // Re-fetch whenever user changes (login, logout, switch user)
