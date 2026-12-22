@@ -4,6 +4,7 @@ SAMVAD API Security & Rate Limiting Middleware (Phase 4 — M4.3)
 Provides:
 - ApiKeyMiddleware: Token authentication via X-API-Key or Authorization Bearer header.
 - RateLimiterMiddleware: Sliding-window in-memory rate limiter per client IP.
+- SecurityHeadersMiddleware: Hardened HTTP security headers on every response.
 """
 
 from __future__ import annotations
@@ -144,3 +145,30 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
 
         return await call_next(request)
 
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Attach hardened HTTP security headers to all API responses."""
+
+    def __init__(self, app, settings: Optional[Settings] = None) -> None:
+        super().__init__(app)
+        self.settings = settings or get_settings()
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+        response.headers.setdefault("X-XSS-Protection", "0")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+        if request.url.path.startswith("/api/v1/auth"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        if self.settings.environment.value == "production":
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains; preload",
+            )
+        return response

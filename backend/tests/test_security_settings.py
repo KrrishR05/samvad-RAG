@@ -83,3 +83,154 @@ def test_default_document_limits_configured():
     assert cfg.free_max_documents_per_user == 10
     assert cfg.max_document_upload_bytes == 10 * 1024 * 1024
 
+
+@pytest.mark.asyncio
+async def test_security_headers_present_on_responses(monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from types import SimpleNamespace
+    from app.main import create_app
+
+    monkeypatch.setattr("app.api.routes_health.get_db", lambda: SimpleNamespace(is_postgres=False))
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/health")
+        assert resp.status_code == 200
+        assert resp.headers.get("x-content-type-options") == "nosniff"
+        assert resp.headers.get("x-frame-options") == "DENY"
+        assert resp.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+        assert "frame-ancestors 'none'" in resp.headers.get("content-security-policy", "")
+
+
+def test_production_blocks_x_user_id_spoofing(monkeypatch):
+    from app.api.routes_documents import get_request_user_id
+
+    prod_cfg = Settings(environment=Environment.PRODUCTION)
+    monkeypatch.setattr("app.api.routes_documents.get_settings", lambda: prod_cfg)
+    assert get_request_user_id(authorization=None, x_user_id="usr_victim_123") == "guest_anonymous"
+    assert get_request_user_id(authorization=None, x_user_id="guest_abc123") == "guest_abc123"
+
+
+@pytest.mark.asyncio
+async def test_delete_account_requires_valid_password_sqlite(tmp_path):
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routes_auth import get_auth_store
+    from app.main import create_app
+
+    db_path = tmp_path / "delete_auth.db"
+    local_db = DatabaseManager(database_url=None, sqlite_db_path=str(db_path))
+    store = AuthStore(db=local_db)
+    user = store.create_user_with_password(
+        email="remove@example.com",
+        password="Str0ng!Password99",
+        name="Remove User",
+        email_verified=True,
+    )
+    token = store.create_session(user.id, days_valid=7)
+
+    app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
+    headers = {"Authorization": f"Bearer {token}"}
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Missing password -> 400
+            r_empty = await client.request(
+                "DELETE",
+                "/api/v1/auth/account",
+                headers=headers,
+                json={"password": ""},
+            )
+            assert r_empty.status_code == 400
+            assert store.get_user_from_token(token) is not None
+
+            # Wrong password -> 403 and account remains intact
+            r_wrong = await client.request(
+                "DELETE",
+                "/api/v1/auth/account",
+                headers=headers,
+                json={"password": "WrongPassword!1"},
+            )
+            assert r_wrong.status_code == 403
+            assert store.get_user_from_token(token) is not None
+
+            # Correct password -> 200 and session/account purged
+            r_ok = await client.request(
+                "DELETE",
+                "/api/v1/auth/account",
+                headers=headers,
+                json={"password": "Str0ng!Password99"},
+            )
+            assert r_ok.status_code == 200
+            assert store.get_user_from_token(token) is None
+            assert store.get_user_by_id(user.id) is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_google_user_must_set_password_before_delete_sqlite(tmp_path):
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routes_auth import get_auth_store
+    from app.main import create_app
+
+    db_path = tmp_path / "google_pw.db"
+    local_db = DatabaseManager(database_url=None, sqlite_db_path=str(db_path))
+    store = AuthStore(db=local_db)
+    g_user = store.create_or_update_google_user(
+        google_id="goog_test_123",
+        email="oauth@example.com",
+        name="OAuth User",
+    )
+    assert g_user.has_password is False
+    token = store.create_session(g_user.id, days_valid=7)
+
+    app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
+    headers = {"Authorization": f"Bearer {token}"}
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Cannot delete without setting password first
+            r_blocked = await client.request(
+                "DELETE",
+                "/api/v1/auth/account",
+                headers=headers,
+                json={"confirm_text": "DELETE"},
+            )
+            assert r_blocked.status_code == 400
+            assert store.get_user_by_id(g_user.id) is not None
+
+            # Set password
+            r_set = await client.post(
+                "/api/v1/auth/password",
+                headers=headers,
+                json={"new_password": "Str0ng!Password99"},
+            )
+            assert r_set.status_code == 200
+            assert r_set.json()["user"]["has_password"] is True
+
+            # Wrong password fails with 403
+            r_bad = await client.request(
+                "DELETE",
+                "/api/v1/auth/account",
+                headers=headers,
+                json={"password": "WrongPassword!9"},
+            )
+            assert r_bad.status_code == 403
+
+            # Matching password deletes account
+            r_del = await client.request(
+                "DELETE",
+                "/api/v1/auth/account",
+                headers=headers,
+                json={"password": "Str0ng!Password99"},
+            )
+            assert r_del.status_code == 200
+            assert store.get_user_by_id(g_user.id) is None
+    finally:
+        app.dependency_overrides.clear()
+
+

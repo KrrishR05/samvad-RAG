@@ -80,6 +80,7 @@ class UserDTO(BaseModel):
     google_id: Optional[str] = None
     avatar_url: Optional[str] = None
     plan: str
+    has_password: bool = False
     created_at: str
     updated_at: str
 
@@ -101,6 +102,16 @@ class StatusMessageResponse(BaseModel):
 
 class EmailVerifyRequest(BaseModel):
     token: str = Field(..., min_length=8, max_length=256, description="Email verification token")
+
+
+class DeleteAccountRequest(BaseModel):
+    password: Optional[str] = Field(default=None, max_length=128, description="Current account password")
+    confirm_text: Optional[str] = Field(default=None, max_length=32, description="Deprecated; password is required")
+
+
+class SetPasswordRequest(BaseModel):
+    current_password: Optional[str] = Field(default=None, max_length=128, description="Current password if already set")
+    new_password: str = Field(..., min_length=8, max_length=128, description="New account password (min 8 chars)")
 
 
 class WaitlistRequest(BaseModel):

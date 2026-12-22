@@ -93,6 +93,48 @@ export async function logoutUser(token: string): Promise<void> {
   }
 }
 
+export async function setUserPassword(
+  token: string,
+  payload: { current_password?: string; new_password: string }
+): Promise<User> {
+  const res = await authFetch<UserResponse>("/api/v1/auth/password", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return res.user;
+}
+
+export async function deleteUserAccount(
+  token: string,
+  payload: { password?: string; confirm_text?: string }
+): Promise<{ status: string; message: string }> {
+  return authFetch<{ status: string; message: string }>("/api/v1/auth/account", {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Derive crisp avatar initials from a display name:
+ * - Single word ("Krrish") -> "K"
+ * - Multiple words ("Krrish Raj") -> "KR"
+ */
+export function getUserInitials(name: string): string {
+  const parts = (name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0][0].toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 export async function joinProWaitlist(
   email: string,
   name?: string

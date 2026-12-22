@@ -3,46 +3,23 @@
 import React, { useState } from "react";
 import { SamvadLogo } from "@/components/ui/Icons";
 
-interface AccountItem {
-  id: string;
-  name: string;
-  email: string;
-  avatarColor: string;
-  initial: string;
-}
-
-const PRESET_ACCOUNTS: AccountItem[] = [
-  {
-    id: "acc_digitalwill",
-    name: "noreply.digitalwill",
-    email: "noreply.digitalwill@gmail.com",
-    avatarColor: "bg-[#2e7d32]",
-    initial: "n",
-  },
-  {
-    id: "acc_krrish",
-    name: "Krrish Raj",
-    email: "krrish.raj@gmail.com",
-    avatarColor: "bg-[#8b5cf6]",
-    initial: "K",
-  },
-];
-
 export default function GoogleChooserPopup() {
-  const [showOtherInput, setShowOtherInput] = useState(false);
   const [customEmail, setCustomEmail] = useState("");
   const [customName, setCustomName] = useState("");
   const [isAuthorizing, setIsAuthorizing] = useState(false);
-  const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
 
-  const handleSelectAccount = (email: string, name: string) => {
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedEmail = customEmail.trim().toLowerCase();
+    if (!cleanedEmail) return;
+
     setIsAuthorizing(true);
-    setSelectedEmail(email);
+    const derivedName = customName.trim() || cleanedEmail.split("@")[0];
 
     setTimeout(() => {
-      const googleId = "goog_" + Math.random().toString(36).substring(2, 11);
+      const googleId = "goog_dev_" + btoa(cleanedEmail).replace(/[^a-zA-Z0-9]/g, "").slice(0, 16);
       const avatarUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(
-        name
+        derivedName
       )}&backgroundColor=8b5cf6,ec4899,3b82f6`;
 
       if (window.opener) {
@@ -51,8 +28,8 @@ export default function GoogleChooserPopup() {
             type: "GOOGLE_AUTH_SUCCESS",
             payload: {
               google_id: googleId,
-              email: email.trim().toLowerCase(),
-              name: name.trim(),
+              email: cleanedEmail,
+              name: derivedName,
               avatar_url: avatarUrl,
             },
           },
@@ -61,36 +38,33 @@ export default function GoogleChooserPopup() {
       }
 
       window.close();
-    }, 600);
-  };
-
-  const handleCustomSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customEmail.trim()) return;
-    const derivedName = customName.trim() || customEmail.split("@")[0];
-    handleSelectAccount(customEmail.trim(), derivedName);
+    }, 350);
   };
 
   return (
-    <div className="min-h-screen bg-white text-[#1f1f1f] flex flex-col justify-between p-6 sm:p-10 font-sans select-none">
+    <div className="min-h-screen bg-white text-[#1f1f1f] flex flex-col justify-between p-6 sm:p-10 font-sans">
       {/* Top Google Header */}
-      <div className="flex items-center gap-2 mb-6">
-        <GoogleIcon className="w-5 h-5" />
-        <span className="text-xs font-medium text-[#444746]">
-          Sign in with Google
+      <div className="flex items-center justify-between gap-2 mb-6">
+        <div className="flex items-center gap-2">
+          <GoogleIcon className="w-5 h-5" />
+          <span className="text-xs font-medium text-[#444746]">
+            Sign in with Google
+          </span>
+        </div>
+        <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+          Local Dev Mode
         </span>
       </div>
 
-      {/* Main Content Area (Identical to Google Account Chooser Screenshot) */}
+      {/* Main Content */}
       <div className="max-w-md w-full mx-auto my-auto py-2">
-        {/* App Emblem & Heading */}
-        <div className="flex items-start gap-4 mb-6">
+        <div className="flex items-start gap-4 mb-5">
           <div className="p-2 rounded-xl bg-purple-50 border border-purple-100 shadow-xs shrink-0">
             <SamvadLogo className="w-8 h-8" />
           </div>
           <div>
             <h1 className="text-2xl font-normal text-[#1f1f1f] tracking-tight leading-tight">
-              Choose an account
+              Continue with Google
             </h1>
             <p className="text-sm text-[#444746] mt-1">
               to continue to <strong className="font-semibold text-purple-700">SAMVAD</strong>
@@ -98,126 +72,71 @@ export default function GoogleChooserPopup() {
           </div>
         </div>
 
-        {/* Loading Indicator */}
-        {isAuthorizing && (
-          <div className="mb-4 p-3 rounded-lg bg-purple-50 border border-purple-200 text-purple-800 text-xs flex items-center gap-2 animate-in fade-in">
-            <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin shrink-0" />
-            <span>Signing in to SAMVAD as {selectedEmail}...</span>
-          </div>
-        )}
-
-        {/* Account Chooser List */}
-        <div className="border-t border-b border-[#e0e2e0] divide-y divide-[#e0e2e0]">
-          {PRESET_ACCOUNTS.map((acc) => (
-            <button
-              key={acc.id}
-              type="button"
-              disabled={isAuthorizing}
-              onClick={() => handleSelectAccount(acc.email, acc.name)}
-              className="w-full flex items-center gap-3.5 py-3.5 px-2 hover:bg-[#f8fafd] transition-colors text-left cursor-pointer group rounded-lg"
-            >
-              {/* Account Avatar Circle */}
-              <div
-                className={`w-9 h-9 rounded-full ${acc.avatarColor} text-white flex items-center justify-center font-medium text-sm shadow-xs shrink-0`}
-              >
-                {acc.initial}
-              </div>
-
-              {/* Account Info */}
-              <div className="min-w-0 flex-1 leading-snug">
-                <div className="text-sm font-medium text-[#1f1f1f] group-hover:text-purple-700 truncate">
-                  {acc.name}
-                </div>
-                <div className="text-xs text-[#5f6368] truncate">
-                  {acc.email}
-                </div>
-              </div>
-            </button>
-          ))}
-
-          {/* Use another account row */}
-          {!showOtherInput ? (
-            <button
-              type="button"
-              disabled={isAuthorizing}
-              onClick={() => setShowOtherInput(true)}
-              className="w-full flex items-center gap-3.5 py-3.5 px-2 hover:bg-[#f8fafd] transition-colors text-left cursor-pointer group rounded-lg"
-            >
-              <div className="w-9 h-9 rounded-full bg-transparent border border-[#747775] text-[#444746] flex items-center justify-center shrink-0">
-                <UserIcon className="w-4 h-4" />
-              </div>
-              <div className="text-sm font-medium text-[#1f1f1f] group-hover:text-purple-700">
-                Use another account
-              </div>
-            </button>
-          ) : (
-            <form onSubmit={handleCustomSubmit} className="py-4 px-2 space-y-3">
-              <div className="text-xs font-semibold text-[#1f1f1f]">
-                Sign in with another Google Account:
-              </div>
-              <input
-                type="text"
-                placeholder="Name (e.g. Vikram Sarabhai)"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#747775] focus:border-purple-600 focus:outline-none text-[#1f1f1f]"
-              />
-              <input
-                type="email"
-                required
-                placeholder="Email (e.g. vikram@gmail.com)"
-                value={customEmail}
-                onChange={(e) => setCustomEmail(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#747775] focus:border-purple-600 focus:outline-none text-[#1f1f1f]"
-              />
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="submit"
-                  disabled={isAuthorizing || !customEmail.trim()}
-                  className="px-4 py-2 rounded-full text-xs font-medium bg-[#0b57d0] hover:bg-[#0842a0] text-white transition-colors cursor-pointer"
-                >
-                  Continue with this Google account
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowOtherInput(false)}
-                  className="px-3 py-2 text-xs text-[#5f6368] hover:text-[#1f1f1f]"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
+        {/* Honest local dev notice */}
+        <div className="mb-5 p-3.5 rounded-xl bg-[#f8fafd] border border-[#e0e2e0] text-xs text-[#444746] leading-relaxed">
+          <strong className="text-[#1f1f1f]">Google OAuth Client ID is not configured yet.</strong>{" "}
+          For browser privacy, websites can only show your live Chrome Google accounts after adding{" "}
+          <code className="px-1 py-0.5 rounded bg-white border border-[#e0e2e0] text-[11px]">
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID
+          </code>{" "}
+          and{" "}
+          <code className="px-1 py-0.5 rounded bg-white border border-[#e0e2e0] text-[11px]">
+            GOOGLE_CLIENT_ID
+          </code>
+          . Enter any email below to sign in during local development.
         </div>
 
-        {/* Disclaimer Notice */}
-        <p className="text-xs text-[#5f6368] mt-6 leading-relaxed">
-          Before using this app, you can review SAMVAD&apos;s{" "}
-          <span className="text-[#0b57d0] hover:underline cursor-pointer">
-            Privacy Policy
-          </span>{" "}
-          and{" "}
-          <span className="text-[#0b57d0] hover:underline cursor-pointer">
-            Terms of Service
-          </span>
-          .
-        </p>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-[#444746] mb-1">
+              Display Name (optional)
+            </label>
+            <input
+              type="text"
+              placeholder="Your Name"
+              value={customName}
+              onChange={(e) => setCustomName(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#747775] focus:border-[#0b57d0] focus:outline-none text-[#1f1f1f]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#444746] mb-1">
+              Google Email Address
+            </label>
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@gmail.com"
+              value={customEmail}
+              onChange={(e) => setCustomEmail(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#747775] focus:border-[#0b57d0] focus:outline-none text-[#1f1f1f]"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => window.close()}
+              className="px-4 py-2 rounded-full text-xs font-medium text-[#5f6368] hover:bg-[#f2f2f2] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isAuthorizing || !customEmail.trim()}
+              className="px-5 py-2 rounded-full text-xs font-medium bg-[#0b57d0] hover:bg-[#0842a0] text-white transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isAuthorizing ? "Signing in..." : "Continue"}
+            </button>
+          </div>
+        </form>
       </div>
 
       {/* Footer Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between text-xs text-[#5f6368] pt-6 border-t border-[#f2f2f2] gap-3">
-        <div className="flex items-center gap-2 cursor-pointer hover:text-[#1f1f1f]">
-          <span>English (United States)</span>
-          <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </div>
-
-        <div className="flex items-center gap-6">
-          <span className="hover:text-[#1f1f1f] cursor-pointer">Help</span>
-          <span className="hover:text-[#1f1f1f] cursor-pointer">Privacy</span>
-          <span className="hover:text-[#1f1f1f] cursor-pointer">Terms</span>
-        </div>
+      <div className="flex items-center justify-between text-xs text-[#5f6368] pt-6 border-t border-[#f2f2f2]">
+        <span>English (United States)</span>
+        <span>Local Dev OAuth Simulator</span>
       </div>
     </div>
   );
@@ -245,13 +164,3 @@ function GoogleIcon({ className }: { className?: string }) {
     </svg>
   );
 }
-
-function UserIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
-}
-

@@ -13,6 +13,7 @@ export interface ResearchTurn {
   kind: "text" | "voice";
   language?: string;
   strategy: RetrieverStrategy;
+  topK?: number;
   createdAt: string;
   response?: QueryResponse | null;
   error?: string | null;
@@ -24,6 +25,9 @@ interface ResearchMessageProps {
   turn: ResearchTurn;
   isInspected: boolean;
   onInspectTurn: (turnId: string, tab?: "evidence" | "pipeline", sourceIdx?: number) => void;
+  onRetryTurn?: (turnId: string) => void;
+  onRecordAgain?: (turnId: string) => void;
+  canRetry?: boolean;
 }
 
 
@@ -107,12 +111,27 @@ export function ResearchMessage({
   turn,
   isInspected,
   onInspectTurn,
+  onRetryTurn,
+  onRecordAgain,
+  canRetry = true,
 }: ResearchMessageProps) {
   const [copied, setCopied] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const cachedAnswerKeyRef = useRef<string | null>(null);
   const resp = turn.response;
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const handleSpeak = async () => {
     if (isPlayingAudio && audioRef.current) {
@@ -122,9 +141,21 @@ export function ResearchMessage({
     }
     if (!resp?.answer) return;
     try {
-      setIsAudioLoading(true);
-      const blob = await synthesizeSpeech(resp.answer, turn.language);
-      const url = URL.createObjectURL(blob);
+      const answerKey = `${turn.language ?? "auto"}:${resp.answer}`;
+      let url =
+        cachedAnswerKeyRef.current === answerKey ? audioUrlRef.current : null;
+
+      if (!url) {
+        setIsAudioLoading(true);
+        const blob = await synthesizeSpeech(resp.answer, turn.language);
+        if (audioUrlRef.current) {
+          URL.revokeObjectURL(audioUrlRef.current);
+        }
+        url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        cachedAnswerKeyRef.current = answerKey;
+      }
+
       const audio = new Audio(url);
       audioRef.current = audio;
       audio.onended = () => setIsPlayingAudio(false);
@@ -225,6 +256,34 @@ export function ResearchMessage({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 pl-6">
+                {onRetryTurn && canRetry ? (
+                  <button
+                    type="button"
+                    onClick={() => onRetryTurn(turn.id)}
+                    className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                      <polyline points="21 3 21 9 15 9" />
+                    </svg>
+                    <span>Retry</span>
+                  </button>
+                ) : (
+                  turn.kind === "voice" && onRecordAgain && (
+                    <button
+                      type="button"
+                      onClick={() => onRecordAgain(turn.id)}
+                      className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                    >
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                        <line x1="12" y1="19" x2="12" y2="22" />
+                      </svg>
+                      <span>Record Again</span>
+                    </button>
+                  )
+                )}
                 <Link
                   href="/settings?tab=diagnostics"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white hover:opacity-95 transition-opacity shadow-xs"
@@ -240,14 +299,54 @@ export function ResearchMessage({
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border border-[var(--status-error)]/30 bg-[var(--status-error-soft)] px-4 py-3 flex items-start gap-2.5 text-sm text-[var(--text-primary)]">
-              <AlertIcon className="w-4 h-4 text-[var(--status-error)] shrink-0 mt-0.5" />
-              <div>
-                <p className="font-medium text-xs uppercase tracking-wider font-mono-tech text-[var(--status-error)]">
-                  Request Failed
-                </p>
-                <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{turn.error}</p>
+            <div className="rounded-lg border border-[var(--status-error)]/30 bg-[var(--status-error-soft)] px-4 py-3 flex flex-wrap items-start justify-between gap-3 text-sm text-[var(--text-primary)]">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertIcon className="w-4 h-4 text-[var(--status-error)] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-medium text-xs uppercase tracking-wider font-mono-tech text-[var(--status-error)]">
+                    Request Failed
+                  </p>
+                  <p className="mt-1 text-[13px] text-[var(--text-secondary)] break-words">
+                    {turn.error}
+                  </p>
+                  {turn.kind === "voice" && !canRetry && (
+                    <p className="mt-1.5 text-[11px] font-mono-tech text-[var(--text-muted)]">
+                      This older voice recording wasn&apos;t saved before retry support was added — click Record Again to re-submit.
+                    </p>
+                  )}
+                </div>
               </div>
+
+              {onRetryTurn && canRetry ? (
+                <button
+                  type="button"
+                  onClick={() => onRetryTurn(turn.id)}
+                  className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-panel)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer shrink-0 shadow-xs active:scale-95"
+                  title="Retry this query"
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <polyline points="21 3 21 9 15 9" />
+                  </svg>
+                  <span>Retry</span>
+                </button>
+              ) : (
+                turn.kind === "voice" && onRecordAgain && (
+                  <button
+                    type="button"
+                    onClick={() => onRecordAgain(turn.id)}
+                    className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-panel)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer shrink-0 shadow-xs active:scale-95"
+                    title="Re-record and retry this voice query"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                      <line x1="12" y1="19" x2="12" y2="22" />
+                    </svg>
+                    <span>Record Again</span>
+                  </button>
+                )
+              )}
             </div>
           )
         )}

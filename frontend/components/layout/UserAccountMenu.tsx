@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { getUserInitials } from "@/lib/api/auth";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { MoonIcon, SunIcon } from "@/components/ui/Icons";
 
@@ -29,14 +30,7 @@ export function UserAccountMenu() {
     };
   }, [menuOpen]);
 
-  // Derive user initials (e.g. "KR" for "Krrish Raj" or "Krrish")
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(" ");
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return name.slice(0, 2).toUpperCase();
-  };
+  const getInitials = (name: string) => getUserInitials(name);
 
   const handleUpgradeClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -111,6 +105,23 @@ export function UserAccountMenu() {
               <span>Knowledge Base Documents</span>
             </Link>
 
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                window.dispatchEvent(new Event("samvad-open-shortcuts"));
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer text-left"
+            >
+              <span className="flex items-center gap-2.5">
+                <KeyboardIcon className="w-4 h-4 text-[var(--text-muted)]" />
+                <span>Keyboard Shortcuts</span>
+              </span>
+              <kbd className="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]">
+                Ctrl+K
+              </kbd>
+            </button>
+
             <div className="my-1 border-t border-[var(--border-subtle)]" />
 
             {isAuthenticated ? (
@@ -158,8 +169,22 @@ export function UserAccountMenu() {
             <div suppressHydrationWarning className="font-semibold text-xs text-[var(--text-primary)] group-hover:text-[var(--accent)] truncate">
               {user ? user.name : "Sign In"}
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] font-normal">
-              Free
+            <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] font-normal">
+              <span>Free</span>
+              <svg
+                className={`w-3 h-3 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-150 ${
+                  menuOpen ? "rotate-180" : ""
+                }`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
             </div>
           </div>
         </div>
@@ -239,6 +264,15 @@ function LogInIcon({ className }: { className?: string }) {
       <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
       <polyline points="10 17 15 12 10 7" />
       <line x1="15" y1="12" x2="3" y2="12" />
+    </svg>
+  );
+}
+
+function KeyboardIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 16h8" />
     </svg>
   );
 }

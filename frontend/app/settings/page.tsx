@@ -11,7 +11,7 @@ import type {
 import { AppShell } from "@/components/layout/AppShell";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { useAuth } from "@/context/AuthContext";
-import { getWaitlistStatus, joinProWaitlist } from "@/lib/api/auth";
+import { getUserInitials, getWaitlistStatus, joinProWaitlist } from "@/lib/api/auth";
 import {
   BYOK_PROVIDERS,
   clearByokConfig,
@@ -39,7 +39,7 @@ export default function SettingsPage() {
 
 function SettingsContent() {
   const { theme, setTheme } = useTheme();
-  const { user, isAuthenticated, openAuthModal, logout, updateProfile } = useAuth();
+  const { user, token, isAuthenticated, openAuthModal, logout, updateProfile, setPassword, deleteAccount } = useAuth();
   const searchParams = useSearchParams();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
@@ -52,6 +52,21 @@ function SettingsContent() {
   // Edit profile state
   const [editName, setEditName] = useState(user?.name || "");
   const [nameSaved, setNameSaved] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  // Password setting / change state
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmNewPw, setConfirmNewPw] = useState("");
+  const [showPwFields, setShowPwFields] = useState(false);
+  const [pwLoading, setPwLoading] = useState(false);
+  const [pwSaved, setPwSaved] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  // Danger zone (GitHub-style password-confirmed account deletion modal)
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [showDeletePw, setShowDeletePw] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [waitlistNotice, setWaitlistNotice] = useState(false);
   const [onWaitlist, setOnWaitlist] = useState(false);
   const [waitlistPos, setWaitlistPos] = useState<number | null>(null);
@@ -155,9 +170,80 @@ function SettingsContent() {
 
   const handleSaveName = async () => {
     if (!editName.trim() || !user) return;
-    await updateProfile({ name: editName.trim() });
-    setNameSaved(true);
-    setTimeout(() => setNameSaved(false), 2000);
+    setNameError(null);
+    try {
+      await updateProfile({ name: editName.trim() });
+      setNameSaved(true);
+      setTimeout(() => setNameSaved(false), 2000);
+    } catch (err) {
+      setNameError(err instanceof Error ? err.message : "Could not update display name.");
+    }
+  };
+
+  const userHasPassword = user?.has_password ?? user?.provider === "email";
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setPwError(null);
+    setPwSaved(false);
+
+    if (userHasPassword && !currentPw) {
+      setPwError("Please enter your current password.");
+      return;
+    }
+    if (newPw.length < 8) {
+      setPwError("New password must be at least 8 characters long.");
+      return;
+    }
+    if (newPw !== confirmNewPw) {
+      setPwError("New passwords do not match.");
+      return;
+    }
+
+    setPwLoading(true);
+    try {
+      await setPassword({
+        current_password: userHasPassword ? currentPw : undefined,
+        new_password: newPw,
+      });
+      setCurrentPw("");
+      setNewPw("");
+      setConfirmNewPw("");
+      setPwSaved(true);
+      setTimeout(() => setPwSaved(false), 3000);
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "Could not update password.");
+    } finally {
+      setPwLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setDeleteError(null);
+
+    if (!userHasPassword) {
+      setDeleteError("Please set an account password in the Password section before deleting your account.");
+      return;
+    }
+    if (!deletePassword.trim()) {
+      setDeleteError("Please enter your account password to confirm deletion.");
+      return;
+    }
+
+    setDeleteLoading(true);
+    try {
+      await deleteAccount({ password: deletePassword });
+      setDeleteOpen(false);
+      setDeletePassword("");
+      window.location.href = "/";
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Incorrect password. Your account was not deleted.");
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
   const selectedByokMeta =
@@ -287,11 +373,7 @@ function SettingsContent() {
     }
   };
 
-  const getInitials = (name: string) => {
-    const parts = name.trim().split(" ");
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  };
+  const getInitials = (name: string) => getUserInitials(name);
 
   return (
     <AppShell pageTitle="Settings & Preferences" pipelineStatus={status}>
@@ -510,6 +592,9 @@ function SettingsContent() {
                           Save Changes
                         </button>
                       </div>
+                      {nameError && (
+                        <p className="text-[11px] text-[var(--status-error)]">{nameError}</p>
+                      )}
                     </div>
 
                     {/* Connected Accounts */}
@@ -575,6 +660,285 @@ function SettingsContent() {
                   </div>
                 )}
               </section>
+
+              {/* Account Password — Set or Change */}
+              {user && (
+                <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-mono-tech uppercase tracking-wider text-[var(--text-muted)]">
+                        {userHasPassword ? "Account Password" : "Set Account Password"}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                        {userHasPassword
+                          ? "Your account password protects sign-in and is required to confirm permanent account deletion."
+                          : "You signed in with Google. Set a SAMVAD account password to enable email sign-in and password-protected account deletion."}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[10.5px] font-mono-tech px-2 py-0.5 rounded border ${
+                        userHasPassword
+                          ? "bg-[var(--status-success)]/10 text-[var(--status-success)] border-[var(--status-success)]/30"
+                          : "bg-[var(--status-warning-soft)] text-[var(--status-warning)] border-[var(--status-warning)]/30"
+                      }`}
+                    >
+                      {userHasPassword ? "Password Set" : "Not Set Yet"}
+                    </span>
+                  </div>
+
+                  {!token ? (
+                    <div className="rounded-lg border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] flex flex-wrap items-center justify-between gap-2">
+                      <span>Sign in with your account to manage your password.</span>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal("login")}
+                        className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--accent)] text-white cursor-pointer"
+                      >
+                        Sign In Now
+                      </button>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSavePassword} className="space-y-3 max-w-md">
+                      {userHasPassword && (
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                            Current Password
+                          </label>
+                          <input
+                            type={showPwFields ? "text" : "password"}
+                            autoComplete="current-password"
+                            value={currentPw}
+                            onChange={(e) => {
+                              setPwError(null);
+                              setCurrentPw(e.target.value);
+                            }}
+                            placeholder="Enter current password"
+                            className="w-full text-xs px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                            New Password
+                          </label>
+                          <input
+                            type={showPwFields ? "text" : "password"}
+                            autoComplete="new-password"
+                            value={newPw}
+                            onChange={(e) => {
+                              setPwError(null);
+                              setNewPw(e.target.value);
+                            }}
+                            placeholder="Min 8 characters"
+                            className="w-full text-xs px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                            Confirm Password
+                          </label>
+                          <input
+                            type={showPwFields ? "text" : "password"}
+                            autoComplete="new-password"
+                            value={confirmNewPw}
+                            onChange={(e) => {
+                              setPwError(null);
+                              setConfirmNewPw(e.target.value);
+                            }}
+                            placeholder="Repeat new password"
+                            className="w-full text-xs px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {pwError && <p className="text-[11px] text-[var(--status-error)]">{pwError}</p>}
+                      {pwSaved && (
+                        <p className="text-[11px] text-[var(--status-success)]">
+                          Password updated successfully.
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="submit"
+                          disabled={pwLoading || !newPw || !confirmNewPw || (userHasPassword && !currentPw)}
+                          className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] hover:opacity-95 text-white transition-opacity disabled:opacity-40 cursor-pointer shadow-sm"
+                        >
+                          {pwLoading
+                            ? "Saving..."
+                            : userHasPassword
+                            ? "Update Password"
+                            : "Set Password"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowPwFields((v) => !v)}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          {showPwFields ? "Hide passwords" : "Show passwords"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </section>
+              )}
+
+              {/* Danger Zone — GitHub-style Password-Confirmed Account Deletion */}
+              {user && (
+                <section className="rounded-xl border border-[var(--status-error)]/35 bg-[var(--bg-panel)] p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-mono-tech uppercase tracking-wider text-[var(--status-error)] font-semibold">
+                        Danger Zone
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                        Permanently delete your SAMVAD account, sessions, uploaded documents, chunks, and shared links. Password confirmation is required.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeletePassword("");
+                        setShowDeletePw(false);
+                        setDeleteOpen(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-[var(--status-error)] bg-[var(--status-error)]/10 hover:bg-[var(--status-error)]/20 border border-[var(--status-error)]/35 transition-colors cursor-pointer shrink-0"
+                    >
+                      Delete Account
+                    </button>
+                  </div>
+
+                  {deleteOpen && (
+                    <div
+                      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fade-in"
+                      onClick={() => {
+                        if (!deleteLoading) {
+                          setDeleteOpen(false);
+                          setDeletePassword("");
+                          setDeleteError(null);
+                        }
+                      }}
+                    >
+                      <div
+                        className="w-full max-w-md rounded-2xl border border-[var(--status-error)]/45 bg-[var(--bg-panel)] shadow-2xl overflow-hidden text-[var(--text-primary)]"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--status-error)]/5">
+                          <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                            Delete account
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteOpen(false);
+                              setDeletePassword("");
+                              setDeleteError(null);
+                            }}
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                            aria-label="Close"
+                          >
+                            &times;
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleDeleteAccount} className="p-5 space-y-4">
+                          <div className="rounded-xl border border-[var(--status-error)]/30 bg-[var(--status-error)]/8 p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+                            This will permanently delete{" "}
+                            <strong className="text-[var(--text-primary)] font-mono-tech">
+                              {user.email}
+                            </strong>{" "}
+                            and all associated documents, chunks, sessions, and links.{" "}
+                            <strong className="text-[var(--status-error)]">
+                              This action cannot be undone.
+                            </strong>
+                          </div>
+
+                          {!token ? (
+                            <div className="rounded-lg border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] flex flex-wrap items-center justify-between gap-2">
+                              <span>Please sign in again to verify account ownership.</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteOpen(false);
+                                  openAuthModal("login");
+                                }}
+                                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--accent)] text-white cursor-pointer"
+                              >
+                                Sign In
+                              </button>
+                            </div>
+                          ) : !userHasPassword ? (
+                            <div className="rounded-lg border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] leading-relaxed">
+                              This account does not have a password yet. Close this dialog and use{" "}
+                              <strong>Set Account Password</strong> above first, then confirm deletion using that password.
+                            </div>
+                          ) : (
+                            <div>
+                              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                                Confirm your SAMVAD account password
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type={showDeletePw ? "text" : "password"}
+                                  autoFocus
+                                  autoComplete="current-password"
+                                  value={deletePassword}
+                                  onChange={(e) => {
+                                    setDeleteError(null);
+                                    setDeletePassword(e.target.value);
+                                  }}
+                                  placeholder="Enter your account password"
+                                  className="w-full px-3.5 py-2.5 pr-14 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] focus:border-[var(--status-error)] text-xs font-mono-tech text-[var(--text-primary)] outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowDeletePw((v) => !v)}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                                >
+                                  {showDeletePw ? "Hide" : "Show"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {deleteError && (
+                            <p className="text-xs text-[var(--status-error)]">{deleteError}</p>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteOpen(false);
+                                setDeletePassword("");
+                                setDeleteError(null);
+                              }}
+                              className="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={
+                                deleteLoading ||
+                                !token ||
+                                !userHasPassword ||
+                                !deletePassword.trim()
+                              }
+                              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--status-error)] text-white hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              {deleteLoading ? "Deleting..." : "Delete this account"}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
           )}
 

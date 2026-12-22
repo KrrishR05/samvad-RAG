@@ -6,6 +6,7 @@ Voice query endpoint (accepts audio upload).
 
 from __future__ import annotations
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
@@ -43,7 +44,8 @@ async def speak_text(request: Request, payload: SpeakRequest) -> Response:
     """Convert text into natural speech audio using Sarvam AI Bulbul v3."""
     _, sarvam_override = extract_byok_overrides(request)
     tts = SarvamTTSProvider(api_key=sarvam_override)
-    audio_bytes = tts.synthesize(
+    audio_bytes = await asyncio.to_thread(
+        tts.synthesize,
         text=payload.text,
         language=payload.language,
         speaker=payload.speaker,

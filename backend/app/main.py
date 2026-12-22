@@ -14,7 +14,11 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.middleware import ApiKeyMiddleware, RateLimiterMiddleware
+from app.api.middleware import (
+    ApiKeyMiddleware,
+    RateLimiterMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.api.routes_analytics import router as analytics_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_documents import router as documents_router
@@ -54,28 +58,46 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 def create_app() -> FastAPI:
     """Application factory."""
     settings = get_settings()
+    is_prod = settings.environment.value == "production"
+    expose_docs = settings.debug or not is_prod
 
     app = FastAPI(
         title="SAMVAD API",
         description="Adaptive Voice-Enabled RAG — Speak. Retrieve. Ground.",
         version=settings.app_version,
+        docs_url="/docs" if expose_docs else None,
+        redoc_url="/redoc" if expose_docs else None,
+        openapi_url="/openapi.json" if expose_docs else None,
         lifespan=lifespan,
     )
 
     # --- Request Correlation ---
     app.add_middleware(RequestIdMiddleware)
 
-    # --- CORS ---
+    # --- CORS (tightened in production) ---
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
+        allow_origin_regex=None if is_prod else r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-API-Key",
+            "X-Admin-Key",
+            "X-Request-ID",
+            "X-User-ID",
+            "X-LLM-Provider",
+            "X-LLM-API-Key",
+            "X-LLM-Model",
+            "X-LLM-Base-URL",
+            "X-Sarvam-API-Key",
+        ],
     )
 
-    # --- Security & Rate Limiting (Phase 4) ---
+    # --- Security Headers, Rate Limiting & API Key (Phase 4) ---
+    app.add_middleware(SecurityHeadersMiddleware, settings=settings)
     app.add_middleware(RateLimiterMiddleware, settings=settings)
     app.add_middleware(ApiKeyMiddleware, settings=settings)
 

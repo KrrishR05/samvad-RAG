@@ -8,11 +8,54 @@ Converts answer texts into high-quality Indic speech audio.
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import re
-from typing import Optional
+import threading
+from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.errors import ConfigurationError, SpeechProcessingError
+
+# Reuse SarvamAI SDK HTTP clients per API key to avoid repeated TLS handshakes
+_CLIENT_CACHE_LOCK = threading.Lock()
+_CLIENT_CACHE: dict[str, Any] = {}
+
+# Bounded LRU cache for synthesized MP3 bytes (instant repeat playback)
+_AUDIO_CACHE_LOCK = threading.Lock()
+_AUDIO_CACHE: "OrderedDict[str, bytes]" = OrderedDict()
+_MAX_AUDIO_CACHE_ITEMS = 64
+
+
+def _get_sarvam_client(api_key: str) -> Any:
+    with _CLIENT_CACHE_LOCK:
+        client = _CLIENT_CACHE.get(api_key)
+        if client is None:
+            from sarvamai import SarvamAI
+
+            client = SarvamAI(api_subscription_key=api_key)
+            _CLIENT_CACHE[api_key] = client
+        return client
+
+
+def _get_cached_audio(cache_key: str) -> Optional[bytes]:
+    with _AUDIO_CACHE_LOCK:
+        audio = _AUDIO_CACHE.get(cache_key)
+        if audio is not None:
+            _AUDIO_CACHE.move_to_end(cache_key)
+        return audio
+
+
+def _put_cached_audio(cache_key: str, audio: bytes) -> None:
+    # Skip caching unusually large single MP3 blobs (> 2 MB)
+    if len(audio) > 2 * 1024 * 1024:
+        return
+    with _AUDIO_CACHE_LOCK:
+        _AUDIO_CACHE[cache_key] = audio
+        _AUDIO_CACHE.move_to_end(cache_key)
+        while len(_AUDIO_CACHE) > _MAX_AUDIO_CACHE_ITEMS:
+            _AUDIO_CACHE.popitem(last=False)
 
 # Default speaker per language for bulbul:v3
 DEFAULT_SPEAKERS: dict[str, str] = {
@@ -99,6 +142,25 @@ def _split_text_into_chunks(text: str, max_chars: int = 2000) -> list[str]:
     return chunks
 
 
+def _normalize_bilingual_brand_name(text: str, language: Optional[str] = None) -> str:
+    """
+    Collapse adjacent English/Hindi brand pairs so TTS says SAMVAD only once.
+    Examples: "SAMVAD (संवाद)", "SAMVAD | संवाद", "संवाद (SAMVAD)", "SAMVAD संवाद".
+    """
+    replacement = "संवाद" if (language or "").lower().startswith("hi") else "SAMVAD"
+    sep = r"(?:\s*[|/\-–—·]?\s*)"
+    patterns = (
+        rf"\bsamvad\s*[\(\[]\s*संवाद\s*[\)\]]",
+        rf"संवाद\s*[\(\[]\s*samvad\s*[\)\]]",
+        rf"\bsamvad{sep}संवाद",
+        rf"संवाद{sep}samvad\b",
+    )
+    out = text
+    for pat in patterns:
+        out = re.sub(pat, replacement, out, flags=re.IGNORECASE)
+    return out
+
+
 class SarvamTTSProvider:
     """Sarvam AI Text-to-Speech provider using Bulbul v3."""
 
@@ -131,6 +193,7 @@ class SarvamTTSProvider:
         clean_text = clean_text.replace("•", ", ")
         clean_text = re.sub(r"[*#`_~>]", " ", clean_text)
         clean_text = re.sub(r"https?://\S+", "", clean_text)
+        clean_text = _normalize_bilingual_brand_name(clean_text, language=language)
         clean_text = re.sub(r"\s+", " ", clean_text).strip()
 
         if not clean_text:
@@ -142,30 +205,46 @@ class SarvamTTSProvider:
         )
         selected_speaker = speaker or DEFAULT_SPEAKERS.get(lang_code, "aditya")
 
-        # Split text into chunks below Sarvam's 2500 character limit (using 2000 for safety)
-        chunks = _split_text_into_chunks(clean_text, max_chars=2000)
+        # Build cache key from normalized text + voice settings
+        key_hash = hashlib.sha256(self.api_key.encode("utf-8")).hexdigest()[:12]
+        cache_key = hashlib.sha256(
+            f"{key_hash}|{self.model_name}|{lang_code}|{selected_speaker}|{clean_text}".encode("utf-8")
+        ).hexdigest()
+        cached_audio = _get_cached_audio(cache_key)
+        if cached_audio is not None:
+            return cached_audio
+
+        # Split long responses into smaller ~900-char chunks so Sarvam synthesizes them in parallel
+        chunks = _split_text_into_chunks(clean_text, max_chars=900)
 
         try:
-            from sarvamai import SarvamAI
+            client = _get_sarvam_client(self.api_key)
 
-            client = SarvamAI(api_subscription_key=self.api_key)
-            audio_segments: list[bytes] = []
-
-            for chunk in chunks:
+            def _convert_chunk(chunk_text: str) -> bytes:
                 resp = client.text_to_speech.convert(
-                    text=chunk,
+                    text=chunk_text,
                     language_code=lang_code,
                     speaker=selected_speaker,
                     model=self.model_name,
                     output_audio_codec="mp3",
                 )
                 if resp.audios:
-                    audio_segments.append(base64.b64decode(resp.audios[0]))
+                    return base64.b64decode(resp.audios[0])
+                return b""
 
+            if len(chunks) == 1:
+                audio_segments = [_convert_chunk(chunks[0])]
+            else:
+                with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+                    audio_segments = list(pool.map(_convert_chunk, chunks))
+
+            audio_segments = [seg for seg in audio_segments if seg]
             if not audio_segments:
                 raise SpeechProcessingError("No audio data returned by Sarvam TTS.")
 
-            # Concat MP3 stream frames directly
-            return b"".join(audio_segments)
+            # Concat MP3 stream frames directly in exact chunk order
+            combined = b"".join(audio_segments)
+            _put_cached_audio(cache_key, combined)
+            return combined
         except Exception as exc:
             raise SpeechProcessingError(f"Sarvam TTS synthesis failed: {exc}") from exc

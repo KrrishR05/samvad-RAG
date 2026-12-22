@@ -8,6 +8,7 @@ export interface User {
   google_id?: string | null;
   avatar_url?: string | null;
   plan: UserPlan;
+  has_password?: boolean;
   created_at: string;
   updated_at: string;
 }

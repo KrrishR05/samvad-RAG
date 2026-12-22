@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { RetrieverStrategy } from "@/types/api";
 import { useVoiceRecorder } from "@/hooks/use-voice-recorder";
 import { MicIcon, SendIcon, StopIcon } from "@/components/ui/Icons";
+
+export interface QueryComposerHandle {
+  startRecording: () => void;
+  stopRecording: () => void;
+}
 
 interface QueryComposerProps {
   query: string;
@@ -20,6 +25,8 @@ interface QueryComposerProps {
     strategy?: RetrieverStrategy,
     topK?: number
   ) => void;
+  onCancelVoice?: () => void;
+  reRecordLabel?: string | null;
   disabled?: boolean;
   defaultStrategy?: RetrieverStrategy;
 }
@@ -40,14 +47,20 @@ const STRATEGIES: { value: RetrieverStrategy; label: string }[] = [
   { value: "lexical", label: "BM25" },
 ];
 
-export function QueryComposer({
-  query,
-  onQueryChange,
-  onSubmitText,
-  onSubmitVoice,
-  disabled = false,
-  defaultStrategy = "hybrid",
-}: QueryComposerProps) {
+export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>(
+  function QueryComposer(
+    {
+      query,
+      onQueryChange,
+      onSubmitText,
+      onSubmitVoice,
+      onCancelVoice,
+      reRecordLabel = null,
+      disabled = false,
+      defaultStrategy = "hybrid",
+    },
+    ref
+  ) {
   const [language, setLanguage] = useState("");
   const [strategyOverride, setStrategyOverride] =
     useState<RetrieverStrategy | null>(null);
@@ -74,6 +87,28 @@ export function QueryComposer({
     cancelRecording,
     reset: resetRecorder,
   } = useVoiceRecorder(voiceOptions);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      startRecording: () => {
+        if (disabled || recState === "requesting" || recState === "recording") return;
+        void startRecording();
+      },
+      stopRecording: () => {
+        if (recState === "recording") {
+          stopRecording();
+        }
+      },
+    }),
+    [disabled, recState, startRecording, stopRecording]
+  );
+
+  useEffect(() => {
+    if (recState === "error") {
+      onCancelVoice?.();
+    }
+  }, [recState, onCancelVoice]);
 
   useEffect(() => {
     if (recState === "stopped" && audioBlob) {
@@ -115,6 +150,7 @@ export function QueryComposer({
   const handleCancelVoice = () => {
     cancelRecording();
     onQueryChange("");
+    onCancelVoice?.();
   };
 
   const isRecording = recState === "recording";
@@ -129,7 +165,9 @@ export function QueryComposer({
           <div className="px-4 py-1.5 flex items-center justify-between text-xs border-b border-[var(--border-subtle)] bg-[var(--status-error-soft)] text-[var(--status-error)] rounded-t-xl">
             <span className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-[var(--status-error)] animate-pulse" />
-              <span className="font-medium font-mono-tech">Listening to microphone... speak now</span>
+              <span className="font-medium font-mono-tech">
+                {reRecordLabel || "Listening to microphone... speak now"}
+              </span>
             </span>
             <button
               type="button"
@@ -286,4 +324,4 @@ export function QueryComposer({
       )}
     </div>
   );
-}
+});

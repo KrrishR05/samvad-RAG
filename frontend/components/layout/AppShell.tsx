@@ -8,6 +8,7 @@ import type { PipelineStatusResponse } from "@/types/api";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { UserAccountMenu } from "@/components/layout/UserAccountMenu";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { CommandPaletteModal } from "@/components/layout/CommandPaletteModal";
 import { useAuth } from "@/context/AuthContext";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
 import {
@@ -704,6 +705,12 @@ export function AppShell({
 
       {/* Global Authentication Modal */}
       <AuthModal />
+
+      {/* Global Command Palette & Keyboard Shortcuts */}
+      <CommandPaletteModal
+        onNewSession={handleNewChat}
+        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+      />
     </div>
   );
 }

@@ -34,6 +34,7 @@ class UserRecord(BaseModel):
     google_id: Optional[str] = None
     avatar_url: Optional[str] = None
     plan: str = "free"  # "free" or "pro"
+    has_password: bool = False
     created_at: str
     updated_at: str
 
@@ -64,7 +65,10 @@ class AuthStore:
     def _init_db(self) -> None:
         init_database_tables(self.db)
 
-        # Seed default demo/admin user "Krrish" if empty so the app has instant out-of-the-box identity
+        # Seed default demo user only in local development (never in production)
+        if get_settings().environment.value != "development":
+            return
+
         with self._get_connection() as conn:
             row = conn.execute("SELECT COUNT(*) as cnt FROM users").fetchone()
             count = row["cnt"] if isinstance(row, dict) or hasattr(row, "__getitem__") else row[0]
@@ -147,6 +151,7 @@ class AuthStore:
             name=name.strip(),
             provider="email",
             plan=plan,
+            has_password=True,
             created_at=now,
             updated_at=now,
         )
@@ -236,9 +241,70 @@ class AuthStore:
             google_id=google_id,
             avatar_url=avatar_url,
             plan="free",
+            has_password=False,
             created_at=now,
             updated_at=now,
         )
+
+    @staticmethod
+    def _row_to_user(row: Any) -> UserRecord:
+        has_pw = bool(row["password_hash"] and row["salt"])
+        return UserRecord(
+            id=row["id"],
+            email=row["email"],
+            name=row["name"],
+            provider=row["provider"],
+            google_id=row["google_id"],
+            avatar_url=row["avatar_url"],
+            plan=row["plan"],
+            has_password=has_pw,
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
+    def user_has_password(self, user_id: str) -> bool:
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT password_hash, salt FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            return bool(row and row["password_hash"] and row["salt"])
+
+    def verify_user_password(self, user_id: str, password: str) -> bool:
+        if not password:
+            return False
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT password_hash, salt FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if not row or not row["password_hash"] or not row["salt"]:
+                return False
+            computed_hash = self.hash_password(password, row["salt"])
+            return hmac.compare_digest(computed_hash, row["password_hash"])
+
+    def set_user_password(self, user_id: str, new_password: str) -> Optional[UserRecord]:
+        salt = secrets.token_hex(16)
+        pw_hash = self.hash_password(new_password, salt)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._get_connection() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE users
+                SET password_hash = ?, salt = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (pw_hash, salt, now, user_id),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                return None
+
+        for tok, (_, rec) in list(self._token_cache.items()):
+            if rec.id == user_id:
+                self._token_cache.pop(tok, None)
+
+        return self.get_user_by_id(user_id)
 
     def verify_credentials(self, email: str, password: str) -> Optional[UserRecord]:
         normalized_email = email.strip().lower()
@@ -253,51 +319,21 @@ class AuthStore:
 
             computed_hash = self.hash_password(password, row["salt"])
             if hmac.compare_digest(computed_hash, row["password_hash"]):
-                return UserRecord(
-                    id=row["id"],
-                    email=row["email"],
-                    name=row["name"],
-                    provider=row["provider"],
-                    google_id=row["google_id"],
-                    avatar_url=row["avatar_url"],
-                    plan=row["plan"],
-                    created_at=row["created_at"],
-                    updated_at=row["updated_at"],
-                )
+                return self._row_to_user(row)
         return None
 
     def get_user_by_id(self, user_id: str) -> Optional[UserRecord]:
         with self._get_connection() as conn:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             if row:
-                return UserRecord(
-                    id=row["id"],
-                    email=row["email"],
-                    name=row["name"],
-                    provider=row["provider"],
-                    google_id=row["google_id"],
-                    avatar_url=row["avatar_url"],
-                    plan=row["plan"],
-                    created_at=row["created_at"],
-                    updated_at=row["updated_at"],
-                )
+                return self._row_to_user(row)
         return None
 
     def get_user_by_email(self, email: str) -> Optional[UserRecord]:
         with self._get_connection() as conn:
             row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
             if row:
-                return UserRecord(
-                    id=row["id"],
-                    email=row["email"],
-                    name=row["name"],
-                    provider=row["provider"],
-                    google_id=row["google_id"],
-                    avatar_url=row["avatar_url"],
-                    plan=row["plan"],
-                    created_at=row["created_at"],
-                    updated_at=row["updated_at"],
-                )
+                return self._row_to_user(row)
         return None
 
     def update_user_profile(
@@ -371,17 +407,7 @@ class AuthStore:
             ).fetchone()
 
             if row:
-                record = UserRecord(
-                    id=row["id"],
-                    email=row["email"],
-                    name=row["name"],
-                    provider=row["provider"],
-                    google_id=row["google_id"],
-                    avatar_url=row["avatar_url"],
-                    plan=row["plan"],
-                    created_at=row["created_at"],
-                    updated_at=row["updated_at"],
-                )
+                record = self._row_to_user(row)
                 self._token_cache[token] = (now_ts + 60.0, record)
                 return record
         return None
@@ -390,6 +416,29 @@ class AuthStore:
         self._token_cache.pop(token, None)
         with self._get_connection() as conn:
             cursor = conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            conn.commit()
+            return cursor.rowcount > 0
+
+    def delete_user_account(self, user_id: str) -> bool:
+        """Permanently delete a user, their sessions, documents, chunks, and shared links."""
+        # Purge cached session tokens belonging to this user
+        for tok, (_, rec) in list(self._token_cache.items()):
+            if rec.id == user_id:
+                self._token_cache.pop(tok, None)
+
+        with self._get_connection() as conn:
+            # Remove chunks & documents scoped to user (if tables exist)
+            for stmt in (
+                "DELETE FROM chunks WHERE user_id = ?",
+                "DELETE FROM documents WHERE user_id = ?",
+                "DELETE FROM shared_sessions WHERE created_by = ?",
+                "DELETE FROM sessions WHERE user_id = ?",
+            ):
+                try:
+                    conn.execute(stmt, (user_id,))
+                except Exception:
+                    pass
+            cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             conn.commit()
             return cursor.rowcount > 0
 

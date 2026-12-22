@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 export function AuthModal() {
   const {
     isAuthModalOpen,
+    authModalMode,
     closeAuthModal,
     login,
     signup,
@@ -42,13 +43,37 @@ export function AuthModal() {
 
   if (!isAuthModalOpen) return null;
 
-  // Open native Google Account Chooser popup centered on screen
+  // Open real Google OAuth Account Chooser when NEXT_PUBLIC_GOOGLE_CLIENT_ID is configured,
+  // otherwise open the local development chooser so you can still test Google sign-in offline.
   const handleGoogleClick = () => {
     setError(null);
     const width = 500;
     const height = 630;
     const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
     const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
+
+    const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+    if (googleClientId) {
+      const redirectUri = `${window.location.origin}/auth/google-callback`;
+      const nonce =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const params = new URLSearchParams({
+        client_id: googleClientId,
+        redirect_uri: redirectUri,
+        response_type: "id_token",
+        scope: "openid email profile",
+        prompt: "select_account",
+        nonce,
+      });
+      window.open(
+        `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+        "google_signin_popup",
+        `width=${width},height=${height},left=${left},top=${top},toolbar=no,menubar=no,location=no,status=no,resizable=yes`
+      );
+      return;
+    }
 
     window.open(
       "/auth/google-chooser",
@@ -77,14 +102,8 @@ export function AuthModal() {
       return;
     }
 
-    // Default known demo user is krrish@samvad.ai
-    if (trimmed === "krrish@samvad.ai") {
-      setIsNewUser(false);
-    } else {
-      // Allow user to login or auto-register seamlessly
-      setIsNewUser(true);
-    }
-
+    // Respect the mode requested by the trigger (Login vs Sign up) instead of hardcoding a single email
+    setIsNewUser(authModalMode === "signup");
     setStep("password");
   };
 
@@ -299,7 +318,7 @@ export function AuthModal() {
                 {!isNewUser && (
                   <button
                     type="button"
-                    onClick={() => alert("To reset password, contact administrator or test with Samvad@2026.")}
+                    onClick={() => alert("Password reset via email will be enabled once SAMVAD SMTP is configured. Contact support for assistance.")}
                     className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors"
                   >
                     Forgot password?
@@ -330,7 +349,7 @@ export function AuthModal() {
               </div>
               {isNewUser && (
                 <p className="text-[10px] text-[var(--text-muted)] mt-1">
-                  Must be at least 6 characters.
+                  Must be at least 8 characters.
                 </p>
               )}
             </div>
@@ -348,6 +367,20 @@ export function AuthModal() {
                 "Continue"
               )}
             </button>
+
+            <div className="text-center text-[11px] text-[var(--text-secondary)]">
+              {isNewUser ? "Already have an account?" : "New to SAMVAD?"}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNewUser((prev) => !prev);
+                  setError(null);
+                }}
+                className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                {isNewUser ? "Log in" : "Create an account"}
+              </button>
+            </div>
 
             <button
               type="button"

@@ -215,6 +215,10 @@ class Settings(BaseSettings):
         default=None,
         description="Optional admin API key for waitlist inspection and CSV export",
     )
+    google_client_id: Optional[str] = Field(
+        default=None,
+        description="Google OAuth 2.0 Web Client ID for real Sign in with Google token verification",
+    )
     enable_rate_limiting: bool = Field(
         default=False,
         description="Enable client IP rate limiting",

@@ -34,10 +34,18 @@ venv/
 env/
 
 # ─── Data (generated at runtime) ───
+data/
 backend/data/
 backend/benchmarks/results/*.json
 backend/benchmarks/results/*.csv
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
 *.mp3
+*.pem
+*.key
 
 # ─── Logs ───
 *.log

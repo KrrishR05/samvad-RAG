@@ -12,13 +12,19 @@ import {
 import type { PipelineStatusResponse, RetrieverStrategy } from "@/types/api";
 import { AppShell, type SidebarSessionItem } from "@/components/layout/AppShell";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
-import { QueryComposer } from "@/components/workspace/QueryComposer";
+import { QueryComposer, type QueryComposerHandle } from "@/components/workspace/QueryComposer";
 import {
   ResearchMessage,
   type ResearchTurn,
 } from "@/components/workspace/ResearchMessage";
 import { InspectorDrawer } from "@/components/workspace/InspectorDrawer";
 import { ChatCanvasGrid } from "@/components/workspace/ChatCanvasGrid";
+import {
+  deleteVoiceBlob,
+  listCachedVoiceTurnIds,
+  loadVoiceBlob,
+  saveVoiceBlob,
+} from "@/lib/voiceCache";
 import {
   DocumentsIcon,
   InspectorToggleIcon,
@@ -78,6 +84,23 @@ export default function ResearchWorkspacePage() {
   const threadEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  // Keep recorded voice blobs in memory + IndexedDB per turnId so failed voice queries survive page reloads
+  const composerRef = useRef<QueryComposerHandle>(null);
+  const retryVoiceTargetRef = useRef<{ sessionId: string; turnId: string } | null>(null);
+  const [isReRecordingRetry, setIsReRecordingRetry] = useState(false);
+  const voiceBlobsRef = useRef<Map<string, Blob>>(new Map());
+  const [cachedVoiceTurnIds, setCachedVoiceTurnIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    listCachedVoiceTurnIds().then((ids) => {
+      if (ids.length === 0) return;
+      setCachedVoiceTurnIds((prev) => {
+        const next = { ...prev };
+        for (const id of ids) next[id] = true;
+        return next;
+      });
+    });
+  }, []);
 
   const updateScrollButtonVisibility = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -337,6 +360,7 @@ export default function ResearchWorkspacePage() {
         kind: "text",
         language,
         strategy,
+        topK,
         createdAt: now,
         isLoading: true,
       };
@@ -410,34 +434,57 @@ export default function ResearchWorkspacePage() {
       topK?: number
     ) => {
       if (!activeSession) return;
-      const sessionId = activeSession.id;
-      const turnId = `turn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const retryTarget = retryVoiceTargetRef.current;
+      retryVoiceTargetRef.current = null;
+      setIsReRecordingRetry(false);
+
+      const sessionId = retryTarget?.sessionId ?? activeSession.id;
+      const turnId =
+        retryTarget?.turnId ??
+        `turn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
       const effectiveStrategy = strategy ?? defaultStrategy;
 
-      const pendingTurn: ResearchTurn = {
-        id: turnId,
-        query: "Voice audio recording submitted",
-        kind: "voice",
-        language,
-        strategy: effectiveStrategy,
-        createdAt: now,
-        isLoading: true,
-      };
+      voiceBlobsRef.current.set(turnId, blob);
+      void saveVoiceBlob(turnId, blob);
+      setCachedVoiceTurnIds((prev) => ({ ...prev, [turnId]: true }));
 
-      setSessions((prev) =>
-        prev.map((sess) =>
-          sess.id !== sessionId
-            ? sess
-            : {
-              ...sess,
-              title:
-                sess.turns.length === 0 ? "Voice Research Query" : sess.title,
-              updatedAt: now,
-              turns: [...sess.turns, pendingTurn],
-            }
-        )
-      );
+      if (retryTarget) {
+        updateTurnInSession(sessionId, turnId, {
+          query: "Voice audio recording submitted",
+          language,
+          strategy: effectiveStrategy,
+          topK,
+          error: null,
+          errorStatusCode: undefined,
+          isLoading: true,
+        });
+      } else {
+        const pendingTurn: ResearchTurn = {
+          id: turnId,
+          query: "Voice audio recording submitted",
+          kind: "voice",
+          language,
+          strategy: effectiveStrategy,
+          topK,
+          createdAt: now,
+          isLoading: true,
+        };
+
+        setSessions((prev) =>
+          prev.map((sess) =>
+            sess.id !== sessionId
+              ? sess
+              : {
+                ...sess,
+                title:
+                  sess.turns.length === 0 ? "Voice Research Query" : sess.title,
+                updatedAt: now,
+                turns: [...sess.turns, pendingTurn],
+              }
+          )
+        );
+      }
       setInspectedTurnId(turnId);
 
       try {
@@ -448,9 +495,18 @@ export default function ResearchWorkspacePage() {
           effectiveStrategy,
           topK
         );
+        voiceBlobsRef.current.delete(turnId);
+        void deleteVoiceBlob(turnId);
+        setCachedVoiceTurnIds((prev) => {
+          const next = { ...prev };
+          delete next[turnId];
+          return next;
+        });
         updateTurnInSession(sessionId, turnId, {
           query: res.transcript || "Voice audio query",
           response: res,
+          error: null,
+          errorStatusCode: undefined,
           isLoading: false,
         });
         if (autoOpenInspector && res.sources.length > 0) {
@@ -470,6 +526,138 @@ export default function ResearchWorkspacePage() {
       }
     },
     [activeSession, autoOpenInspector, defaultStrategy, updateTurnInSession]
+  );
+
+  const handleRecordAgain = useCallback(
+    (turnId: string) => {
+      if (!activeSession) return;
+      retryVoiceTargetRef.current = { sessionId: activeSession.id, turnId };
+      setIsReRecordingRetry(true);
+      composerRef.current?.startRecording();
+    },
+    [activeSession]
+  );
+
+  const handleCancelVoiceRetry = useCallback(() => {
+    retryVoiceTargetRef.current = null;
+    setIsReRecordingRetry(false);
+  }, []);
+
+  const handleRetryTurn = useCallback(
+    async (turnId: string) => {
+      if (!activeSession) return;
+      const sessionId = activeSession.id;
+      const turnIdx = activeSession.turns.findIndex((t) => t.id === turnId);
+      if (turnIdx === -1) return;
+      const turn = activeSession.turns[turnIdx];
+      if (turn.isLoading) return;
+
+      if (turn.kind === "voice") {
+        const cachedBlob =
+          voiceBlobsRef.current.get(turnId) ?? (await loadVoiceBlob(turnId));
+        if (!cachedBlob) {
+          updateTurnInSession(sessionId, turnId, {
+            error:
+              "This older voice recording wasn't saved before retry support was added — click Record Again to re-submit.",
+            isLoading: false,
+          });
+          return;
+        }
+        voiceBlobsRef.current.set(turnId, cachedBlob);
+
+        updateTurnInSession(sessionId, turnId, {
+          error: null,
+          errorStatusCode: undefined,
+          isLoading: true,
+        });
+
+        try {
+          const res = await submitVoiceQuery(
+            cachedBlob,
+            undefined,
+            turn.language,
+            turn.strategy,
+            turn.topK
+          );
+          voiceBlobsRef.current.delete(turnId);
+          void deleteVoiceBlob(turnId);
+          setCachedVoiceTurnIds((prev) => {
+            const next = { ...prev };
+            delete next[turnId];
+            return next;
+          });
+          updateTurnInSession(sessionId, turnId, {
+            query: res.transcript || "Voice audio query",
+            response: res,
+            error: null,
+            errorStatusCode: undefined,
+            isLoading: false,
+          });
+          if (autoOpenInspector && res.sources.length > 0) {
+            setInspectorTab("evidence");
+            setInspectorOpen(true);
+          }
+        } catch (err) {
+          updateTurnInSession(sessionId, turnId, {
+            error:
+              err instanceof Error
+                ? err.message
+                : "Failed to submit voice query.",
+            errorStatusCode:
+              err instanceof ApiClientError ? err.statusCode : undefined,
+            isLoading: false,
+          });
+        }
+        return;
+      }
+
+      // Text query retry in place (preserve history from prior turns only)
+      updateTurnInSession(sessionId, turnId, {
+        error: null,
+        errorStatusCode: undefined,
+        isLoading: true,
+      });
+
+      try {
+        const priorHistory = activeSession.turns
+          .slice(0, turnIdx)
+          .filter((t) => t.response?.status === "completed" && t.response?.answer)
+          .slice(-40)
+          .map((t) => ({
+            query: t.query,
+            answer: t.response?.answer?.slice(0, 1200),
+          }));
+
+        const res = await submitTextQuery({
+          query: turn.query,
+          language: turn.language,
+          retriever_strategy: turn.strategy,
+          top_k: turn.topK ?? 5,
+          history: priorHistory,
+        });
+        updateTurnInSession(sessionId, turnId, {
+          response: res,
+          error: null,
+          errorStatusCode: undefined,
+          isLoading: false,
+        });
+        if (autoOpenInspector && res.sources.length > 0) {
+          setInspectorTab("evidence");
+          setInspectorOpen(true);
+        }
+      } catch (err) {
+        updateTurnInSession(sessionId, turnId, {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to reach SAMVAD backend API.",
+          errorStatusCode:
+            err instanceof ApiClientError ? err.statusCode : undefined,
+          isLoading: false,
+        });
+      }
+    },
+    [activeSession, autoOpenInspector, updateTurnInSession]
   );
 
   const sidebarSessions: SidebarSessionItem[] = useMemo(
@@ -630,6 +818,9 @@ export default function ResearchWorkspacePage() {
                     turn={turn}
                     isInspected={inspectedTurn?.id === turn.id}
                     onInspectTurn={handleInspectTurn}
+                    onRetryTurn={handleRetryTurn}
+                    onRecordAgain={handleRecordAgain}
+                    canRetry={turn.kind === "text" || Boolean(cachedVoiceTurnIds[turn.id])}
                   />
                 ))}
                 <div ref={threadEndRef} />
@@ -665,10 +856,17 @@ export default function ResearchWorkspacePage() {
 
         {/* Query Composer */}
         <QueryComposer
+          ref={composerRef}
           query={composerQuery}
           onQueryChange={setComposerQuery}
           onSubmitText={handleSubmitText}
           onSubmitVoice={handleSubmitVoice}
+          onCancelVoice={handleCancelVoiceRetry}
+          reRecordLabel={
+            isReRecordingRetry
+              ? "Re-recording voice query to retry... speak now"
+              : null
+          }
           disabled={isAnyLoading}
           defaultStrategy={defaultStrategy}
         />

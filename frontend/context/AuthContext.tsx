@@ -15,13 +15,16 @@ import type {
   User,
 } from "@/types/auth";
 import {
+  deleteUserAccount,
   getCurrentUser,
   loginUser,
   loginWithGoogle as apiLoginWithGoogle,
   logoutUser,
+  setUserPassword,
   signupUser,
   updateUserProfile,
 } from "@/lib/api/auth";
+import { ApiClientError } from "@/lib/api/client";
 
 const TOKEN_KEY = "samvad_auth_token";
 const USER_KEY = "samvad_auth_user";
@@ -34,6 +37,7 @@ export const DEFAULT_USER: User = {
   name: "Krrish",
   provider: "email",
   plan: "free",
+  has_password: true,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };
@@ -52,6 +56,8 @@ interface AuthContextType {
   loginWithGoogle: (payload: GoogleAuthPayload) => Promise<void>;
   logout: () => void;
   updateProfile: (data: ProfileUpdatePayload) => Promise<void>;
+  setPassword: (payload: { current_password?: string; new_password: string }) => Promise<void>;
+  deleteAccount: (payload: { password?: string; confirm_text?: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -82,14 +88,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(parsedUser);
         if (storedToken) {
           setToken(storedToken);
-          // Validate token against live backend
+          // Validate token against live backend; clear session on 401 expiry/revocation
           getCurrentUser(storedToken)
             .then((verified) => {
               setUser(verified);
               localStorage.setItem(USER_KEY, JSON.stringify(verified));
             })
-            .catch(() => {
-              // Keep cached user if offline
+            .catch((err: unknown) => {
+              if (err instanceof ApiClientError && err.statusCode === 401) {
+                setToken(null);
+                setUser(null);
+                localStorage.removeItem(TOKEN_KEY);
+                localStorage.removeItem(USER_KEY);
+                localStorage.setItem(LOGGED_OUT_KEY, "true");
+              }
             });
         }
       } else {
@@ -189,6 +201,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setPassword = async (payload: { current_password?: string; new_password: string }) => {
+    if (!token) {
+      throw new Error("Please sign in again before changing your password.");
+    }
+    setIsLoading(true);
+    try {
+      const updated = await setUserPassword(token, payload);
+      setUser(updated);
+      localStorage.setItem(USER_KEY, JSON.stringify(updated));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const deleteAccount = async (payload: { password?: string; confirm_text?: string }) => {
+    if (!token) {
+      throw new Error("Please sign in again with your password before deleting your account.");
+    }
+    setIsLoading(true);
+    try {
+      await deleteUserAccount(token, payload);
+      setToken(null);
+      setUser(null);
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      localStorage.setItem(LOGGED_OUT_KEY, "true");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -205,6 +248,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogle,
         logout,
         updateProfile,
+        setPassword,
+        deleteAccount,
       }}
     >
       {children}

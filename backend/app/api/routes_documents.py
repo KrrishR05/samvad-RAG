@@ -36,7 +36,9 @@ def get_request_user_id(
         except Exception:
             pass
     if x_user_id and x_user_id.strip():
-        return x_user_id.strip()
+        candidate = x_user_id.strip()
+        if get_settings().environment.value != "production" or candidate.startswith("guest_"):
+            return candidate
     return "guest_anonymous"
 
 

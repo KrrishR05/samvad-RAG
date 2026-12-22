@@ -19,6 +19,7 @@ import json
 import secrets
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 
 from app.core.auth_store import AuthStore, UserRecord, get_auth_store
@@ -27,10 +28,12 @@ from app.core.mailer import send_verification_email, send_waitlist_confirmation_
 from app.core.password_security import get_signup_guard, is_password_leaked_or_weak
 from app.schemas.auth import (
     AuthResponse,
+    DeleteAccountRequest,
     EmailVerifyRequest,
     GoogleAuthRequest,
     LoginRequest,
     ProfileUpdateRequest,
+    SetPasswordRequest,
     SignupRequest,
     StatusMessageResponse,
     UserDTO,
@@ -74,6 +77,7 @@ def _to_user_dto(record: UserRecord) -> UserDTO:
         google_id=record.google_id,
         avatar_url=record.avatar_url,
         plan=record.plan,
+        has_password=record.has_password,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )
@@ -209,28 +213,58 @@ async def login(payload: LoginRequest, store: AuthStore = Depends(get_auth_store
 @router.post(
     "/google",
     response_model=AuthResponse,
-    summary="Authenticate with Google (Continue with Google / Google One-Tap)",
+    summary="Authenticate with Google (Google Identity Services ID Token)",
 )
 async def google_auth(payload: GoogleAuthRequest, store: AuthStore = Depends(get_auth_store)) -> AuthResponse:
+    settings = get_settings()
+    is_prod = settings.environment.value == "production"
+
     google_id = payload.google_id
     email = str(payload.email) if payload.email else None
     name = payload.name
     avatar_url = payload.avatar_url
 
-    # If Google ID Token is provided, parse standard unencrypted JWT claims
+    # Verify real Google ID token server-side whenever provided (required in production or when GOOGLE_CLIENT_ID is set)
     if payload.credential:
         try:
-            parts = payload.credential.split(".")
-            if len(parts) >= 2:
-                # Add padding if required
-                padded = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
-                claims = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
-                google_id = claims.get("sub", google_id)
-                email = claims.get("email", email)
-                name = claims.get("name", name)
-                avatar_url = claims.get("picture", avatar_url)
-        except Exception:
-            pass  # Fall back to payload fields if credential decoding fails
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                res = await client.get(
+                    "https://oauth2.googleapis.com/tokeninfo",
+                    params={"id_token": payload.credential},
+                )
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to verify Google sign-in token right now. Please try again.",
+            ) from exc
+
+        if res.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired Google sign-in token.",
+            )
+
+        claims = res.json()
+        if settings.google_client_id and claims.get("aud") != settings.google_client_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Google token audience does not match this application.",
+            )
+        if str(claims.get("email_verified", "")).lower() != "true":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Google account email is not verified.",
+            )
+
+        google_id = claims.get("sub")
+        email = claims.get("email")
+        name = claims.get("name") or (email.split("@")[0] if email else "Google User")
+        avatar_url = claims.get("picture")
+    elif is_prod or settings.google_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A verified Google ID token is required for Google sign-in.",
+        )
 
     if not google_id or not email:
         raise HTTPException(
@@ -299,6 +333,82 @@ async def logout(
 ) -> StatusMessageResponse:
     store.revoke_session(token)
     return StatusMessageResponse(message="Logged out successfully.")
+
+
+@router.post(
+    "/password",
+    response_model=UserResponse,
+    summary="Set or change the authenticated user's account password",
+)
+async def set_or_change_password(
+    payload: SetPasswordRequest,
+    user: UserRecord = Depends(get_current_user),
+    store: AuthStore = Depends(get_auth_store),
+) -> UserResponse:
+    settings = get_settings()
+    if len(payload.new_password) < settings.min_password_length:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Password must be at least {settings.min_password_length} characters long.",
+        )
+
+    if store.user_has_password(user.id):
+        if not payload.current_password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter your current password to change it.",
+            )
+        if not store.verify_user_password(user.id, payload.current_password):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Current password is incorrect.",
+            )
+
+    if settings.check_leaked_passwords:
+        is_bad, reason = is_password_leaked_or_weak(payload.new_password)
+        if is_bad:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=reason,
+            )
+
+    updated = store.set_user_password(user.id, payload.new_password)
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return UserResponse(user=_to_user_dto(updated))
+
+
+@router.delete(
+    "/account",
+    response_model=StatusMessageResponse,
+    summary="Permanently delete the authenticated user's account and data",
+)
+async def delete_account(
+    payload: DeleteAccountRequest,
+    user: UserRecord = Depends(get_current_user),
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    if not store.user_has_password(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please set an account password in Account & Profile → Password before deleting your account.",
+        )
+
+    if not payload.password or not payload.password.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter your account password to confirm deletion.",
+        )
+    if not store.verify_user_password(user.id, payload.password):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Incorrect password. Your account was not deleted.",
+        )
+
+    deleted = store.delete_user_account(user.id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    return StatusMessageResponse(message="Your account and associated data have been permanently deleted.")
 
 
 @router.post(
