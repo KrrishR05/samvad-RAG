@@ -8,6 +8,13 @@ export default function GoogleOAuthCallbackPage() {
   const [message, setMessage] = useState("Completing Google sign-in...");
 
   useEffect(() => {
+    const showError = (message: string) => {
+      queueMicrotask(() => {
+        setStatus("error");
+        setMessage(message);
+      });
+    };
+
     try {
       const hash = window.location.hash.startsWith("#")
         ? window.location.hash.slice(1)
@@ -17,14 +24,12 @@ export default function GoogleOAuthCallbackPage() {
       const error = params.get("error");
 
       if (error) {
-        setStatus("error");
-        setMessage(`Google sign-in cancelled or failed (${error}).`);
+        showError(`Google sign-in cancelled or failed (${error}).`);
         return;
       }
 
       if (!idToken) {
-        setStatus("error");
-        setMessage("No Google ID token returned. Please try again.");
+        showError("No Google ID token returned. Please try again.");
         return;
       }
 
@@ -38,12 +43,10 @@ export default function GoogleOAuthCallbackPage() {
         );
         window.close();
       } else {
-        setStatus("error");
-        setMessage("Popup opener window not found. You can close this tab and try again.");
+        showError("Popup opener window not found. You can close this tab and try again.");
       }
     } catch {
-      setStatus("error");
-      setMessage("Unable to process Google sign-in response.");
+      showError("Unable to process Google sign-in response.");
     }
   }, []);
 
