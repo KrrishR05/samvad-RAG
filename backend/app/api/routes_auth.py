@@ -16,15 +16,18 @@ import csv
 import hmac
 import io
 import json
+import secrets
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 
 from app.core.auth_store import AuthStore, UserRecord, get_auth_store
 from app.core.config import get_settings
-from app.core.mailer import send_waitlist_confirmation_email
+from app.core.mailer import send_verification_email, send_waitlist_confirmation_email
+from app.core.password_security import get_signup_guard, is_password_leaked_or_weak
 from app.schemas.auth import (
     AuthResponse,
+    EmailVerifyRequest,
     GoogleAuthRequest,
     LoginRequest,
     ProfileUpdateRequest,
@@ -82,7 +85,29 @@ def _to_user_dto(record: UserRecord) -> UserDTO:
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user account with email and password",
 )
-async def signup(payload: SignupRequest, store: AuthStore = Depends(get_auth_store)) -> AuthResponse:
+async def signup(
+    request: Request,
+    payload: SignupRequest,
+    store: AuthStore = Depends(get_auth_store),
+) -> AuthResponse:
+    settings = get_settings()
+    client_ip = request.client.host if request.client else "unknown"
+    get_signup_guard().check_and_record(client_ip, settings=settings)
+
+    if len(payload.password) < settings.min_password_length:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Password must be at least {settings.min_password_length} characters long.",
+        )
+
+    if settings.check_leaked_passwords:
+        is_bad, reason = is_password_leaked_or_weak(payload.password)
+        if is_bad:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=reason,
+            )
+
     existing = store.get_user_by_email(str(payload.email))
     if existing:
         raise HTTPException(
@@ -90,17 +115,68 @@ async def signup(payload: SignupRequest, store: AuthStore = Depends(get_auth_sto
             detail="An account with this email address already exists. Please log in.",
         )
 
+    verify_token = secrets.token_urlsafe(24) if settings.require_email_verification else None
     user = store.create_user_with_password(
         email=str(payload.email),
         password=payload.password,
         name=payload.name,
+        email_verified=not settings.require_email_verification,
+        verification_token=verify_token,
     )
+    if settings.require_email_verification and verify_token:
+        send_verification_email(
+            to_email=user.email,
+            verification_token=verify_token,
+            name=user.name,
+        )
+        return AuthResponse(
+            token="",
+            user=_to_user_dto(user),
+            message="Account created! Please check your email to verify your address before logging in.",
+        )
+
     token = store.create_session(user.id)
     return AuthResponse(
         token=token,
         user=_to_user_dto(user),
         message="Account created successfully. Welcome to SAMVAD!",
     )
+
+
+@router.post(
+    "/verify-email",
+    response_model=StatusMessageResponse,
+    summary="Confirm a new user's email address with a verification token",
+)
+async def verify_email(
+    payload: EmailVerifyRequest,
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    user = store.verify_email_token(payload.token)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired email verification token.",
+        )
+    return StatusMessageResponse(message=f"Email verified for {user.email}. You can now log in.")
+
+
+@router.get(
+    "/verify-email",
+    response_model=StatusMessageResponse,
+    summary="Confirm a new user's email address via query token link",
+)
+async def verify_email_get(
+    token: str,
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    user = store.verify_email_token(token)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired email verification token.",
+        )
+    return StatusMessageResponse(message=f"Email verified for {user.email}. You can now log in.")
 
 
 @router.post(
@@ -114,6 +190,12 @@ async def login(payload: LoginRequest, store: AuthStore = Depends(get_auth_store
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password. Please verify your credentials.",
+        )
+
+    if get_settings().require_email_verification and not store.is_email_verified(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please confirm your email address before logging in.",
         )
 
     token = store.create_session(user.id)

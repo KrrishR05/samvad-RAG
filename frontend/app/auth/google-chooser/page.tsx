@@ -56,7 +56,7 @@ export default function GoogleChooserPopup() {
               avatar_url: avatarUrl,
             },
           },
-          "*"
+          window.location.origin
         );
       }
 

@@ -140,6 +140,23 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
         """
     )
 
+    # Migrate users table to include email verification columns safely
+    if db.is_postgres:
+        try:
+            db.execute("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1;")
+            db.execute("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS verification_token TEXT;")
+        except Exception as exc:
+            logger.debug("PostgreSQL users verification columns check: %s", exc)
+    else:
+        try:
+            user_cols = [r["name"] for r in db.fetch_all("PRAGMA table_info(users);")]
+            if "email_verified" not in user_cols:
+                db.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1;")
+            if "verification_token" not in user_cols:
+                db.execute("ALTER TABLE users ADD COLUMN verification_token TEXT;")
+        except Exception as exc:
+            logger.debug("SQLite users verification columns check: %s", exc)
+
     # 3. Analytics & Telemetry Traces
     db.execute_script(
         """

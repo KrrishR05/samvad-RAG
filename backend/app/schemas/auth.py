@@ -15,7 +15,7 @@ _EMAIL_REGEX = re.compile(r"^[\w\.\+\-]+@[a-zA-Z0-9\-]+\.[a-zA-Z0-9\-\.]+$")
 class SignupRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=60, description="User's full name")
     email: str = Field(..., description="Valid email address")
-    password: str = Field(..., min_length=6, max_length=128, description="Account password (min 6 chars)")
+    password: str = Field(..., min_length=8, max_length=128, description="Account password (min 8 chars)")
 
     @field_validator("email")
     @classmethod
@@ -97,6 +97,10 @@ class UserResponse(BaseModel):
 class StatusMessageResponse(BaseModel):
     status: str = "ok"
     message: str
+
+
+class EmailVerifyRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=256, description="Email verification token")
 
 
 class WaitlistRequest(BaseModel):

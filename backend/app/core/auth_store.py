@@ -110,20 +110,34 @@ class AuthStore:
         password: str,
         name: str,
         plan: str = "free",
+        email_verified: bool = True,
+        verification_token: Optional[str] = None,
     ) -> UserRecord:
         normalized_email = email.strip().lower()
         salt = secrets.token_hex(16)
         pw_hash = self.hash_password(password, salt)
         user_id = f"usr_{uuid.uuid4().hex[:12]}"
         now = datetime.now(timezone.utc).isoformat()
+        verified_flag = 1 if email_verified else 0
 
         with self._get_connection() as conn:
             conn.execute(
                 """
-                INSERT INTO users (id, email, name, password_hash, salt, provider, plan, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'email', ?, ?, ?)
+                INSERT INTO users (id, email, name, password_hash, salt, provider, plan, email_verified, verification_token, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'email', ?, ?, ?, ?, ?)
                 """,
-                (user_id, normalized_email, name.strip(), pw_hash, salt, plan, now, now),
+                (
+                    user_id,
+                    normalized_email,
+                    name.strip(),
+                    pw_hash,
+                    salt,
+                    plan,
+                    verified_flag,
+                    verification_token,
+                    now,
+                    now,
+                ),
             )
             conn.commit()
 
@@ -136,6 +150,41 @@ class AuthStore:
             created_at=now,
             updated_at=now,
         )
+
+    def is_email_verified(self, user_id: str) -> bool:
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT email_verified FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if not row:
+                return False
+            val = row["email_verified"] if isinstance(row, dict) or hasattr(row, "keys") else row[0]
+            return bool(val if val is not None else 1)
+
+    def verify_email_token(self, token: str) -> Optional[UserRecord]:
+        cleaned = (token or "").strip()
+        if not cleaned:
+            return None
+        now = datetime.now(timezone.utc).isoformat()
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE verification_token = ?",
+                (cleaned,),
+            ).fetchone()
+            if not row:
+                return None
+            user_id = row["id"]
+            conn.execute(
+                """
+                UPDATE users
+                SET email_verified = 1, verification_token = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (now, user_id),
+            )
+            conn.commit()
+        return self.get_user_by_id(user_id)
 
     def create_or_update_google_user(
         self,
@@ -283,18 +332,22 @@ class AuthStore:
 
     # ─── Session Management ───
 
-    def create_session(self, user_id: str, days_valid: int = 14) -> str:
+    def create_session(self, user_id: str, days_valid: Optional[int] = None) -> str:
+        ttl_days = days_valid if days_valid is not None else get_settings().session_max_age_days
         token = f"samvad_tok_{secrets.token_urlsafe(32)}"
         now = datetime.now(timezone.utc)
-        expires_at = (now + timedelta(days=days_valid)).isoformat()
+        now_iso = now.isoformat()
+        expires_at = (now + timedelta(days=ttl_days)).isoformat()
 
         with self._get_connection() as conn:
+            # Automatically prune expired sessions on new sign-in
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_iso,))
             conn.execute(
                 """
                 INSERT INTO sessions (token, user_id, created_at, expires_at)
                 VALUES (?, ?, ?, ?)
                 """,
-                (token, user_id, now.isoformat(), expires_at),
+                (token, user_id, now_iso, expires_at),
             )
             conn.commit()
 

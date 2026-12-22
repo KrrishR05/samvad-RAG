@@ -234,3 +234,62 @@ https://samvad.ai
         logger.warning("Failed to send waitlist confirmation email to %s: %s", to_email, exc)
         return False
 
+
+def send_verification_email(
+    to_email: str,
+    verification_token: str,
+    name: Optional[str] = None,
+) -> bool:
+    """
+    Send an account email-verification link when REQUIRE_EMAIL_VERIFICATION is enabled.
+
+    Returns True if delivered over SMTP, or False if SMTP is not yet configured.
+    """
+    settings = get_settings()
+    recipient_name = name.strip() if name and name.strip() else "Researcher"
+    origin = (settings.cors_origin_list[0] if settings.cors_origin_list else "http://localhost:3000").rstrip("/")
+    verify_url = f"{origin}/verify-email?token={verification_token}"
+    subject = "Verify your email for SAMVAD | संवाद"
+
+    text_content = f"""Hello {recipient_name},
+
+Welcome to SAMVAD! Please confirm your email address to activate your account:
+{verify_url}
+
+Verification Token: {verification_token}
+
+If you did not create this account, you can safely ignore this email.
+"""
+
+    if not settings.smtp_host or not settings.smtp_user:
+        logger.info(
+            "Verification email pending for %s (SMTP not configured; token generated).",
+            to_email,
+        )
+        return False
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email or settings.smtp_user}>"
+        msg["To"] = to_email
+        msg.attach(MIMEText(text_content, "plain", "utf-8"))
+
+        if settings.smtp_port == 465:
+            server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=12)
+        else:
+            server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=12)
+            if settings.smtp_use_tls:
+                server.starttls()
+
+        if settings.smtp_password:
+            server.login(settings.smtp_user, settings.smtp_password)
+
+        server.send_message(msg)
+        server.quit()
+        logger.info("Dispatched verification email to %s", to_email)
+        return True
+    except Exception as exc:
+        logger.warning("Failed to send verification email to %s: %s", to_email, exc)
+        return False
+

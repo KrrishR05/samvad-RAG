@@ -253,6 +253,40 @@ class Settings(BaseSettings):
         gt=0,
         description="Maximum voice RAG queries per minute per free-tier user without BYOK",
     )
+    session_max_age_days: int = Field(
+        default=7,
+        ge=1,
+        le=90,
+        description="Maximum session lifetime in days before users are automatically logged out",
+    )
+    min_password_length: int = Field(
+        default=8,
+        ge=8,
+        le=128,
+        description="Minimum password length enforced on signup",
+    )
+    check_leaked_passwords: bool = Field(
+        default=True,
+        description="Check new passwords against common blocklist and HIBP k-anonymity API",
+    )
+    require_email_verification: bool = Field(
+        default=False,
+        description="Require new email signups to verify their email before logging in (enable after SMTP setup)",
+    )
+    signup_max_per_ip_per_hour: int = Field(
+        default=10,
+        gt=0,
+        description="Maximum new account signups allowed per IP address per hour",
+    )
+    signup_spike_alert_threshold: int = Field(
+        default=30,
+        gt=0,
+        description="Log a security alert when total global signups exceed this count in 1 hour",
+    )
+    allowed_redirect_origins: str = Field(
+        default="http://localhost:3000",
+        description="Comma-separated origins permitted for auth redirects and callbacks",
+    )
 
     # --- Logging ---
     log_level: str = Field(

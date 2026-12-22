@@ -26,6 +26,7 @@ export function AuthModal() {
   // Listen for Google Auth Popup postMessage
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
       if (event.data?.type === "GOOGLE_AUTH_SUCCESS" && event.data?.payload) {
         setError(null);
         loginWithGoogle(event.data.payload).catch((err: unknown) => {
@@ -102,8 +103,8 @@ export function AuthModal() {
           setError("Please enter your full name.");
           return;
         }
-        if (password.length < 6) {
-          setError("Password must be at least 6 characters.");
+        if (password.length < 8) {
+          setError("Password must be at least 8 characters.");
           return;
         }
         await signup({
