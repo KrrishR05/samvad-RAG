@@ -160,6 +160,8 @@ export default function ResearchWorkspacePage() {
 
   // Load strictly isolated workspace & sessions whenever the active user changes
   useEffect(() => {
+    // Reset client-only session state before loading the new user's workspace.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSessionsHydrated(false);
     loadedUserScopeRef.current = null;
     retryVoiceTargetRef.current = null;
