@@ -243,6 +243,11 @@ class Settings(BaseSettings):
         gt=0,
         description="Maximum daily voice RAG queries per free-tier user without BYOK",
     )
+    free_max_documents_per_user: int = Field(
+        default=10,
+        gt=0,
+        description="Maximum indexed documents per free-tier user when enable_usage_limits is True",
+    )
     free_rpm_text_limit: int = Field(
         default=5,
         gt=0,

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.api.usage_limiter import extract_byok_overrides
 from app.core.config import get_settings
-from app.core.errors import InputValidationError, PayloadTooLargeError
+from app.core.errors import InputValidationError, PayloadTooLargeError, RateLimitError
 from app.generation.generator import create_generator_from_override
 from app.ingestion.store import DocumentRecord, DocumentStatus
 from app.pipeline.runtime import get_runtime
@@ -114,6 +114,15 @@ async def upload_document(
         )
     if not raw_bytes:
         raise InputValidationError("Uploaded file is empty.")
+
+    cfg = runtime.settings
+    if cfg.enable_usage_limits:
+        existing_docs = runtime.document_store.list_documents(user_id=user_id)
+        if len(existing_docs) >= cfg.free_max_documents_per_user:
+            raise RateLimitError(
+                f"Free-tier limit of {cfg.free_max_documents_per_user} documents reached. "
+                "Delete an existing document to upload a new one, or join the SAMVAD Pro waitlist for unlimited storage."
+            )
 
     record, duplicate, total_chunks = await runtime.ingest_document(
         filename=file.filename,

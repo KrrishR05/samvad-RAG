@@ -76,3 +76,10 @@ def test_email_verification_and_session_expiry_sqlite(tmp_path):
 
     tok = store.create_session(user.id, days_valid=7)
     assert store.get_user_from_token(tok) is not None
+
+
+def test_default_document_limits_configured():
+    cfg = Settings(environment=Environment.DEVELOPMENT)
+    assert cfg.free_max_documents_per_user == 10
+    assert cfg.max_document_upload_bytes == 10 * 1024 * 1024
+
