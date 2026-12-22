@@ -53,10 +53,10 @@ SAMVAD_CANONICAL_CHUNK = ScoredChunk(
     text=(
         "SAMVAD (संवाद) is an intelligent, voice-first, evidence-grounded multilingual Retrieval-Augmented Generation (RAG) platform. "
         "Key capabilities and system architecture include:\n"
-        "• Multilingual Indic Voice: Native speech-to-text (STT via Sarvam AI Saaras v3) and high-quality text-to-speech (TTS via Sarvam AI Bulbul v3) across 10+ Indic languages including Hindi, Marathi, Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia, and English.\n"
+        "• Multilingual Indic Voice: Native speech-to-text (STT via Sarvam AI Saaras v3) and text-to-speech (TTS via Sarvam AI Bulbul v3) currently supporting English, Hindi, Bengali, Tamil, Telugu, and Marathi (with automatic language detection).\n"
         "• Hybrid Retrieval: Combines dense vector semantic embeddings and sparse lexical Okapi BM25 keyword matching via Reciprocal Rank Fusion (RRF).\n"
         "• Retrieval Intelligence: Deterministic Indic script identification, query intensity detection ('deep' vs 'standard') for exhaustive document synthesis, cross-encoder reranking, and Jaccard token context deduplication.\n"
-        "• Knowledge Base & Ingestion: Multi-format parsing (PDF, DOCX, TXT, Markdown) with SHA-256 chunk deduplication, provenance tracking, and persistent SQLite storage.\n"
+        "• Knowledge Base & Ingestion: Multi-format parsing (PDF, DOCX, TXT, Markdown, HTML, and JSON) with SHA-256 chunk deduplication, provenance tracking, and persistent PostgreSQL (pgvector) storage.\n"
         "• Trust & Transparency: Strict verifiable citation enforcement with bracketed source numbers, honest abstention when evidence is absent from the indexed knowledge base, and full stage-by-stage pipeline latency telemetry."
     ),
     retrieval_score=1.0,
