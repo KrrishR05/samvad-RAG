@@ -43,7 +43,7 @@ export const metadata: Metadata = {
     url: SITE_URL,
     images: [
       {
-        url: "/og-image.png",
+        url: "/samvad-og-image.png",
         width: 1200,
         height: 630,
         alt: "SAMVAD | संवाद — Intelligence Through Evidence",
@@ -55,7 +55,7 @@ export const metadata: Metadata = {
     title: "SAMVAD | संवाद — Intelligence Through Evidence",
     description:
       "Voice-first multilingual RAG research platform with strict citation grounding and hybrid RRF retrieval.",
-    images: ["/og-image.png"],
+    images: ["/samvad-og-image.png"],
   },
   icons: {
     icon: "/favicon.ico",
