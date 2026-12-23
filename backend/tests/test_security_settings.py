@@ -234,3 +234,65 @@ async def test_google_user_must_set_password_before_delete_sqlite(tmp_path):
         app.dependency_overrides.clear()
 
 
+@pytest.mark.asyncio
+async def test_https_redirect_enforced_in_production_only():
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from app.api.middleware import HTTPSRedirectMiddleware
+
+    prod_app = FastAPI()
+    prod_app.add_middleware(
+        HTTPSRedirectMiddleware,
+        settings=Settings(environment=Environment.PRODUCTION),
+    )
+
+    @prod_app.get("/api/v1/ping")
+    async def ping():
+        return {"ok": True}
+
+    @prod_app.get("/health")
+    async def health():
+        return {"status": "healthy"}
+
+    transport = ASGITransport(app=prod_app)
+    async with AsyncClient(transport=transport, base_url="http://samvad.ai") as client:
+        r_http = await client.get("/api/v1/ping", follow_redirects=False)
+        assert r_http.status_code == 301
+        assert r_http.headers["location"].startswith("https://samvad.ai/api/v1/ping")
+
+        r_https = await client.get(
+            "/api/v1/ping",
+            headers={"X-Forwarded-Proto": "https"},
+            follow_redirects=False,
+        )
+        assert r_https.status_code == 200
+
+        r_health = await client.get("/health", follow_redirects=False)
+        assert r_health.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_waitlist_honeypot_blocks_spam_bots(tmp_path):
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routes_auth import get_auth_store
+    from app.main import create_app
+
+    db_path = tmp_path / "spam_waitlist.db"
+    local_db = DatabaseManager(database_url=None, sqlite_db_path=str(db_path))
+    store = AuthStore(db=local_db)
+
+    app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            r_bot = await client.post(
+                "/api/v1/auth/waitlist",
+                json={"email": "bot@spam.example", "website": "https://spam.example"},
+            )
+            assert r_bot.status_code == 400
+            assert store.is_on_waitlist("bot@spam.example") is False
+    finally:
+        app.dependency_overrides.clear()
+
+

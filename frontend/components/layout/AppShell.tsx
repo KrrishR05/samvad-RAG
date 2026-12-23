@@ -620,6 +620,23 @@ export function AppShell({
 
         {/* User Account Menu with popover + small theme toggle */}
         <UserAccountMenu />
+
+        {/* Subtle Legal Links */}
+        <div className="flex items-center justify-center gap-2.5 pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
+          <Link
+            href="/privacy"
+            className="hover:text-[var(--text-primary)] transition-colors"
+          >
+            Privacy
+          </Link>
+          <span className="opacity-50">&middot;</span>
+          <Link
+            href="/terms"
+            className="hover:text-[var(--text-primary)] transition-colors"
+          >
+            Terms
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -676,21 +693,21 @@ export function AppShell({
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {headerActions}
             {!user && (
-              <div suppressHydrationWarning className="flex items-center gap-2 ml-1">
+              <div suppressHydrationWarning className="flex items-center gap-1.5 sm:gap-2 ml-0.5 sm:ml-1">
                 <button
                   type="button"
                   onClick={() => openAuthModal("login")}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-all cursor-pointer"
+                  className="px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-all cursor-pointer"
                 >
                   Log in
                 </button>
                 <button
                   type="button"
                   onClick={() => openAuthModal("signup")}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
+                  className="hidden sm:inline-flex px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
                 >
                   Sign up for free
                 </button>

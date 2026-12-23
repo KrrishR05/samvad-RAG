@@ -59,10 +59,17 @@ export function InspectorDrawer({
   );
 
   return (
-    <aside
-      aria-label="Evidence and Pipeline Inspector"
-      className="w-full sm:w-[390px] shrink-0 h-full border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col"
-    >
+    <>
+      {/* Mobile / Tablet backdrop overlay */}
+      <div
+        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        aria-label="Evidence and Pipeline Inspector"
+        className="fixed inset-0 z-50 w-full h-full sm:left-auto sm:w-[400px] lg:static lg:inset-auto lg:z-auto lg:w-[390px] shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col shadow-2xl lg:shadow-none"
+      >
       {/* Header + Tabs */}
       <div className="h-14 shrink-0 px-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
         <div className="inline-flex rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-0.5">
@@ -365,7 +372,8 @@ export function InspectorDrawer({
           </div>
         )}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 

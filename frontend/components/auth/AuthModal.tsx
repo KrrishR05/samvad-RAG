@@ -435,13 +435,23 @@ export function AuthModal() {
         {/* Footer Terms */}
         <p className="mt-6 text-center text-[10.5px] text-[var(--text-muted)] leading-relaxed">
           By continuing, you agree to SAMVAD&apos;s{" "}
-          <span className="underline hover:text-[var(--text-secondary)] cursor-pointer">
+          <a
+            href="/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-[var(--text-secondary)] cursor-pointer"
+          >
             Terms of Use
-          </span>{" "}
+          </a>{" "}
           and{" "}
-          <span className="underline hover:text-[var(--text-secondary)] cursor-pointer">
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-[var(--text-secondary)] cursor-pointer"
+          >
             Privacy Policy
-          </span>
+          </a>
           .
         </p>
       </div>

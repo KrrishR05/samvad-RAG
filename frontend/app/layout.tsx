@@ -1,13 +1,62 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import { KnowledgeBaseProvider } from "@/context/KnowledgeBaseContext";
+import { CookieConsentBanner } from "@/components/layout/CookieConsentBanner";
+
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://samvad.ai"
+).replace(/\/+$/, "");
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0a0f0e" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f5f2" },
+  ],
+};
 
 export const metadata: Metadata = {
-  title: "SAMVAD | संवाद",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "SAMVAD | संवाद — Intelligence Through Evidence",
+    template: "%s | SAMVAD",
+  },
   description:
-    "Multilingual retrieval-augmented knowledge workspace with source provenance, hybrid RRF search, and pipeline telemetry.",
+    "Voice-first multilingual RAG research platform with strict citation grounding, hybrid RRF search, Indic voice STT/TTS, and live pipeline telemetry.",
+  keywords: [
+    "SAMVAD",
+    "multilingual RAG",
+    "Indic voice AI",
+    "citation-grounded AI",
+    "Sarvam AI",
+    "document research",
+  ],
+  openGraph: {
+    type: "website",
+    siteName: "SAMVAD | संवाद",
+    title: "SAMVAD | संवाद — Intelligence Through Evidence",
+    description:
+      "Voice-first multilingual RAG research platform with strict citation grounding, hybrid RRF search, and real-time pipeline telemetry.",
+    url: SITE_URL,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "SAMVAD | संवाद — Intelligence Through Evidence",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SAMVAD | संवाद — Intelligence Through Evidence",
+    description:
+      "Voice-first multilingual RAG research platform with strict citation grounding and hybrid RRF retrieval.",
+    images: ["/og-image.png"],
+  },
   icons: {
     icon: "/favicon.ico",
     shortcut: "/samvad-icon.png",
@@ -36,7 +85,10 @@ export default function RootLayout({
       <body className="min-h-screen antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--text-primary)]">
         <ThemeProvider>
           <AuthProvider>
-            <KnowledgeBaseProvider>{children}</KnowledgeBaseProvider>
+            <KnowledgeBaseProvider>
+              {children}
+              <CookieConsentBanner />
+            </KnowledgeBaseProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

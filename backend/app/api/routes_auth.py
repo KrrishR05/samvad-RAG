@@ -17,6 +17,8 @@ import hmac
 import io
 import json
 import secrets
+import time
+from collections import defaultdict
 from typing import Optional
 
 import httpx
@@ -411,15 +413,41 @@ async def delete_account(
     return StatusMessageResponse(message="Your account and associated data have been permanently deleted.")
 
 
+_WAITLIST_IP_BUCKET: dict[str, list[float]] = defaultdict(list)
+_WAITLIST_MAX_PER_10MIN = 5
+
+
+def _check_waitlist_spam(request: Request, honeypot: Optional[str]) -> None:
+    if honeypot and honeypot.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid waitlist submission.",
+        )
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    cutoff = now - 600.0
+    history = [ts for ts in _WAITLIST_IP_BUCKET[ip] if ts > cutoff]
+    if len(history) >= _WAITLIST_MAX_PER_10MIN:
+        _WAITLIST_IP_BUCKET[ip] = history
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many waitlist requests from this network. Please try again in a few minutes.",
+        )
+    history.append(now)
+    _WAITLIST_IP_BUCKET[ip] = history
+
+
 @router.post(
     "/waitlist",
     response_model=WaitlistResponse,
     summary="Join SAMVAD Pro early access waitlist and dispatch confirmation email",
 )
 async def join_waitlist(
+    request: Request,
     payload: WaitlistRequest,
     store: AuthStore = Depends(get_auth_store),
 ) -> WaitlistResponse:
+    _check_waitlist_spam(request, payload.website)
     result = store.add_to_waitlist(
         email=payload.email,
         name=payload.name,

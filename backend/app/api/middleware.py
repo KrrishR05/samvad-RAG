@@ -14,7 +14,7 @@ from collections import defaultdict
 from typing import Callable, Optional
 
 from fastapi import Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.config import Settings, get_settings
@@ -172,3 +172,27 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "max-age=31536000; includeSubDomains; preload",
             )
         return response
+
+
+class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
+    """Redirect plain HTTP requests to HTTPS in production (proxy-aware)."""
+
+    def __init__(self, app, settings: Optional[Settings] = None) -> None:
+        super().__init__(app)
+        self.settings = settings or get_settings()
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        if self.settings.environment.value != "production":
+            return await call_next(request)
+
+        # Keep container health probes working over internal HTTP
+        if request.url.path.rstrip("/") == "/health":
+            return await call_next(request)
+
+        forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        effective_scheme = forwarded_proto or request.url.scheme.lower()
+        if effective_scheme == "http":
+            https_url = str(request.url.replace(scheme="https"))
+            return RedirectResponse(url=https_url, status_code=301)
+
+        return await call_next(request)

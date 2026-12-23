@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.middleware import (
     ApiKeyMiddleware,
+    HTTPSRedirectMiddleware,
     RateLimiterMiddleware,
     SecurityHeadersMiddleware,
 )
@@ -96,7 +97,8 @@ def create_app() -> FastAPI:
         ],
     )
 
-    # --- Security Headers, Rate Limiting & API Key (Phase 4) ---
+    # --- HTTPS Enforcement (production), Security Headers, Rate Limiting & API Key ---
+    app.add_middleware(HTTPSRedirectMiddleware, settings=settings)
     app.add_middleware(SecurityHeadersMiddleware, settings=settings)
     app.add_middleware(RateLimiterMiddleware, settings=settings)
     app.add_middleware(ApiKeyMiddleware, settings=settings)

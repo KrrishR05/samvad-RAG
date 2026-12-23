@@ -117,6 +117,8 @@ class SetPasswordRequest(BaseModel):
 class WaitlistRequest(BaseModel):
     email: str = Field(..., description="Email address for Pro waitlist notification")
     name: Optional[str] = Field(default=None, description="Optional user name")
+    # Invisible honeypot field for automated spam bots (must remain empty)
+    website: Optional[str] = Field(default=None, max_length=256)
 
     @field_validator("email")
     @classmethod
