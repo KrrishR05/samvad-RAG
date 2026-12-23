@@ -189,11 +189,11 @@ export function ResearchMessage({
     <div className="relative flex items-start gap-2.5 md:block">
       {/* SAMVAD Response Brand Emblem (floats in left gutter so card aligns pixel-perfectly with composer) */}
       <div
-        className="shrink-0 mt-1 flex items-center justify-center md:absolute md:-left-11 md:top-1 md:mt-0"
+        className="shrink-0 mt-1.5 flex items-center justify-center md:absolute md:-left-10 md:top-1.5 md:mt-0"
         title="SAMVAD | संवाद"
       >
         <SamvadLogo
-          className={`w-7 h-7 md:w-8 md:h-8 transition-transform ${
+          className={`w-6 h-6 md:w-7 md:h-7 transition-transform ${
             turn.isLoading ? "animate-pulse" : ""
           }`}
         />
