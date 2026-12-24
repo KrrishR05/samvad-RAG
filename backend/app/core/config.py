@@ -303,7 +303,25 @@ class Settings(BaseSettings):
         description="Logging level: DEBUG, INFO, WARNING, ERROR, CRITICAL",
     )
 
-    # --- Email / Notifications (SMTP) ---
+    # --- Email / Notifications (SMTP) & Compliance ---
+    public_site_url: str = Field(
+        default="http://localhost:3000",
+        description="Public base URL used in emails, unsubscribe links, and verification callbacks",
+    )
+    company_mailing_address: str = Field(
+        default="SAMVAD | India",
+        description="Postal address or sender location included in waitlist email footers",
+    )
+    unsubscribe_secret: str = Field(
+        default="",
+        description="HMAC secret used to sign one-click waitlist unsubscribe tokens",
+    )
+    minimum_signup_age: int = Field(
+        default=13,
+        ge=13,
+        le=21,
+        description="Minimum age required to register a SAMVAD account",
+    )
     smtp_host: str = Field(default="", description="SMTP host (e.g. smtp.gmail.com, smtp.resend.com)")
     smtp_port: int = Field(default=587, description="SMTP port (587 for TLS, 465 for SSL)")
     smtp_user: str = Field(default="", description="SMTP username / email address")

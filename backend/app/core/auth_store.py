@@ -498,6 +498,16 @@ class AuthStore:
             ).fetchone()
             return row is not None
 
+    def remove_from_waitlist(self, email: str) -> bool:
+        """Remove an email address from the Pro waitlist (one-click unsubscribe)."""
+        with self._get_connection() as conn:
+            cursor = conn.execute(
+                "DELETE FROM pro_waitlist WHERE email = ?",
+                (email.strip().lower(),),
+            )
+            conn.commit()
+            return cursor.rowcount > 0
+
     def get_waitlist_count(self) -> int:
         with self._get_connection() as conn:
             count_row = conn.execute("SELECT COUNT(*) as count FROM pro_waitlist").fetchone()

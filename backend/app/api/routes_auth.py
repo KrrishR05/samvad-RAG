@@ -23,10 +23,15 @@ from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse
 
 from app.core.auth_store import AuthStore, UserRecord, get_auth_store
 from app.core.config import get_settings
-from app.core.mailer import send_verification_email, send_waitlist_confirmation_email
+from app.core.mailer import (
+    send_verification_email,
+    send_waitlist_confirmation_email,
+    verify_unsubscribe_token,
+)
 from app.core.password_security import get_signup_guard, is_password_leaked_or_weak
 from app.schemas.auth import (
     AuthResponse,
@@ -473,6 +478,56 @@ async def join_waitlist(
         email_sent=email_sent,
         message=msg,
     )
+
+
+@router.get(
+    "/waitlist/unsubscribe",
+    response_class=HTMLResponse,
+    summary="One-click signed unsubscribe from SAMVAD Pro waitlist emails",
+)
+async def unsubscribe_waitlist_get(
+    email: str,
+    token: str,
+    store: AuthStore = Depends(get_auth_store),
+) -> HTMLResponse:
+    if not verify_unsubscribe_token(email, token):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired unsubscribe link.",
+        )
+    store.remove_from_waitlist(email)
+    safe_email = email.strip().lower().replace("<", "").replace(">", "")
+    return HTMLResponse(
+        content=f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Unsubscribed | SAMVAD</title></head>
+<body style="font-family:-apple-system,Segoe UI,sans-serif;background:#0c1412;color:#f2f9f7;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
+  <div style="max-width:440px;width:100%;background:#101c19;border:1px solid #214139;border-radius:16px;padding:28px;text-align:center;">
+    <h1 style="margin:0 0 8px;font-size:20px;color:#a78bfa;">You&apos;re unsubscribed</h1>
+    <p style="font-size:13px;color:#a0bfb7;line-height:1.6;"><strong>{safe_email}</strong> has been removed from the SAMVAD Pro waitlist and will no longer receive launch announcement emails.</p>
+  </div>
+</body>
+</html>"""
+    )
+
+
+@router.post(
+    "/waitlist/unsubscribe",
+    response_model=StatusMessageResponse,
+    summary="RFC 8058 one-click POST unsubscribe from SAMVAD Pro waitlist emails",
+)
+async def unsubscribe_waitlist_post(
+    email: str,
+    token: str,
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    if not verify_unsubscribe_token(email, token):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired unsubscribe link.",
+        )
+    store.remove_from_waitlist(email)
+    return StatusMessageResponse(message="You have been unsubscribed from the SAMVAD Pro waitlist.")
 
 
 @router.get(

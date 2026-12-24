@@ -16,7 +16,14 @@ const SECTIONS = [
     ],
   },
   {
-    title: "2. Account Responsibilities",
+    title: "2. Eligibility & Minimum Age",
+    items: [
+      "You must be at least 13 years old (or the minimum digital-consent age in your country; users under 18 in jurisdictions such as India must have parent or guardian consent) to create an account or use SAMVAD.",
+      "By creating an account, you confirm that you meet this age requirement.",
+    ],
+  },
+  {
+    title: "3. Account Responsibilities",
     items: [
       "You are responsible for maintaining the confidentiality of your account credentials and for all activity performed under your account.",
       "Provide accurate account details when registering and use a strong password of at least 8 characters. Password confirmation is required to delete your account.",
@@ -24,7 +31,7 @@ const SECTIONS = [
     ],
   },
   {
-    title: "3. Uploaded Content & Acceptable Use",
+    title: "4. Uploaded Content & Acceptable Use",
     items: [
       "You retain ownership of documents and queries you submit to SAMVAD. You confirm you have the right to upload and process any files you add to your Knowledge Base.",
       "Do not upload malware, unlawful material, or content that violates third-party intellectual property, privacy, or applicable laws.",
@@ -32,28 +39,37 @@ const SECTIONS = [
     ],
   },
   {
-    title: "4. AI-Generated Output Disclaimer",
+    title: "5. AI-Generated Output Disclaimer",
     items: [
       "SAMVAD grounds responses in retrieved source passages and surfaces bracketed citations to help you verify claims. However, AI-generated summaries may still contain errors or omissions.",
       "Always verify critical, legal, medical, financial, or academic decisions directly against original cited documents.",
     ],
   },
   {
-    title: "5. Free Tier, BYOK & Upcoming Pro Plan",
+    title: "6. Free Tier, BYOK, Subscriptions & Auto-Renewal",
     items: [
       "The Free tier is provided with fair-use limits that may be adjusted as traffic grows. Users may connect their own API keys (BYOK) at zero platform markup — usage under BYOK is governed by your respective provider's terms and billing.",
-      "Joining the SAMVAD Pro waitlist expresses interest only and does not create a paid subscription or charge.",
+      "Joining the SAMVAD Pro waitlist is free, creates no charge, and does not enroll you in a paid subscription.",
+      "When paid SAMVAD Pro subscriptions launch, pricing, billing cycle, auto-renewal terms, and cancellation steps will be disclosed beside the subscribe button before checkout. Paid plans renew automatically until cancelled prior to the next billing date.",
     ],
   },
   {
-    title: "6. Service Availability & Suspension",
+    title: "7. Copyright & Grievance Redressal",
+    items: [
+      "We respect intellectual property rights. If you believe any publicly shared content on SAMVAD infringes your copyright or violates applicable Indian or international law, please contact our support team with the relevant link, proof of ownership, and your contact details.",
+      "Grievance & Copyright Contact: support@samvad.ai (update to your live domain email once deployed).",
+      "Repeat infringers may have their accounts suspended or terminated.",
+    ],
+  },
+  {
+    title: "8. Service Availability & Suspension",
     items: [
       "We strive for reliable uptime but do not guarantee uninterrupted availability, especially during beta/preview updates or third-party AI provider outages.",
       "We reserve the right to suspend or terminate accounts that violate these terms, abuse automated endpoints, or compromise platform security.",
     ],
   },
   {
-    title: "7. Limitation of Liability",
+    title: "9. Limitation of Liability",
     items: [
       "To the maximum extent permitted by law, SAMVAD is provided 'as is' without warranties of any kind. We are not liable for indirect, incidental, or consequential damages arising from use of the Service or reliance on AI-generated outputs.",
     ],

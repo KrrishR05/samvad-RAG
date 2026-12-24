@@ -16,6 +16,10 @@ class SignupRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=60, description="User's full name")
     email: str = Field(..., description="Valid email address")
     password: str = Field(..., min_length=8, max_length=128, description="Account password (min 8 chars)")
+    age_confirmed: bool = Field(
+        default=False,
+        description="User confirms they meet the minimum age requirement",
+    )
 
     @field_validator("email")
     @classmethod

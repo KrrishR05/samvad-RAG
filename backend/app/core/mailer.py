@@ -7,15 +7,51 @@ Gracefully logs and queues delivery when SMTP settings are not configured in bac
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Optional
+from urllib.parse import quote
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
 
 logger = get_logger("core.mailer")
+
+
+def _get_unsubscribe_secret() -> str:
+    settings = get_settings()
+    return (
+        settings.unsubscribe_secret.strip()
+        or settings.api_key
+        or settings.smtp_password
+        or "samvad-dev-unsubscribe-secret-set-UNSUBSCRIBE_SECRET-in-prod"
+    )
+
+
+def build_unsubscribe_token(email: str) -> str:
+    """Create a deterministic HMAC-SHA256 unsubscribe token for an email address."""
+    normalized = email.strip().lower().encode("utf-8")
+    secret = _get_unsubscribe_secret().encode("utf-8")
+    return hmac.new(secret, normalized, hashlib.sha256).hexdigest()[:32]
+
+
+def verify_unsubscribe_token(email: str, token: str) -> bool:
+    """Verify an HMAC-SHA256 unsubscribe token in constant time."""
+    if not email or not token:
+        return False
+    expected = build_unsubscribe_token(email)
+    return hmac.compare_digest(expected, token.strip())
+
+
+def build_unsubscribe_url(email: str) -> str:
+    """Build a signed one-click waitlist unsubscribe URL."""
+    settings = get_settings()
+    base = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    token = build_unsubscribe_token(email)
+    return f"{base}/api/v1/auth/waitlist/unsubscribe?email={quote(email.strip().lower())}&token={token}"
 
 
 def send_waitlist_confirmation_email(
@@ -31,6 +67,9 @@ def send_waitlist_confirmation_email(
     """
     settings = get_settings()
     recipient_name = name.strip() if name and name.strip() else "Researcher"
+    site_url = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    mailing_address = settings.company_mailing_address.strip()
+    unsubscribe_url = build_unsubscribe_url(to_email)
 
     subject = f"You're on the SAMVAD Pro Early Access Waitlist ✦ (#{position})"
 
@@ -42,8 +81,8 @@ Thank you for showing interest in SAMVAD Pro!
 We have reserved your spot on our early-access waitlist at position #{position}.
 
 Here is what will unlock when SAMVAD Pro launches:
-• Unlimited knowledge base document indexing (PDF, DOCX, TXT)
-• Priority Indic voice synthesis (Sarvam Bulbul v3 across 10+ languages)
+• Expanded knowledge base document indexing (PDF, DOCX, TXT, Markdown, HTML, JSON)
+• Priority Indic voice synthesis (Sarvam Bulbul v3 across English, Hindi, Bengali, Tamil, Telugu, and Marathi)
 • Deep multi-pass intensity reranking & reasoning
 • Custom domain embeddings & SVD models
 • Multi-turn research workspaces & full evidence export
@@ -51,11 +90,16 @@ Here is what will unlock when SAMVAD Pro launches:
 Thank you again for supporting SAMVAD — we will email you at {to_email} as soon as SAMVAD Pro goes live.
 
 Until then, you can continue using SAMVAD Free (or connect your own LLM API key in Settings -> Backend & Models anytime):
-http://localhost:3000
+{site_url}
 
 Warm regards,
 The SAMVAD Research Team
-https://samvad.ai
+{site_url}
+
+---
+You received this email because {to_email} joined the SAMVAD Pro waitlist.
+Unsubscribe anytime: {unsubscribe_url}
+Mailing Address: {mailing_address}
 """
 
     # HTML version with high-class typography & branding
@@ -158,6 +202,11 @@ https://samvad.ai
       text-align: center;
       font-size: 11px;
       color: #7d8f86;
+      line-height: 1.6;
+    }}
+    .footer a {{
+      color: #a78bfa;
+      text-decoration: underline;
     }}
   </style>
 </head>
@@ -178,8 +227,8 @@ https://samvad.ai
 
       <p style="font-weight: 600; color: #ffffff;">Upcoming Pro Features in Active Development:</p>
       <ul class="feature-list">
-        <li>✦ <strong>Unlimited Knowledge Base:</strong> High-scale PDF, DOCX, and TXT parsing without caps.</li>
-        <li>✦ <strong>Priority Indic Voice:</strong> Instant Sarvam Bulbul v3 TTS across 10+ languages.</li>
+        <li>✦ <strong>Expanded Knowledge Base:</strong> High-scale PDF, DOCX, TXT, Markdown, HTML &amp; JSON parsing.</li>
+        <li>✦ <strong>Priority Indic Voice:</strong> Sarvam Bulbul v3 TTS across English, Hindi, Bengali, Tamil, Telugu &amp; Marathi.</li>
         <li>✦ <strong>Deep Multi-Pass Reranking:</strong> Extended reasoning for complex document queries.</li>
         <li>✦ <strong>Custom Embedding Models:</strong> Domain-specific fine-tuned vector representations.</li>
         <li>✦ <strong>Multi-Turn Workspaces:</strong> Save and export full evidence audit trails.</li>
@@ -187,11 +236,14 @@ https://samvad.ai
 
       <p>We will email <strong>{to_email}</strong> the moment your early-access seat opens.</p>
 
-      <a href="http://localhost:3000" class="cta-button">Open Research Workspace</a>
+      <a href="{site_url}" class="cta-button">Open Research Workspace</a>
     </div>
     <div class="footer">
       SAMVAD | संवाद — Intelligence Through Evidence<br>
-      Voice-First Multilingual Retrieval-Augmented Generation Platform
+      Voice-First Multilingual Retrieval-Augmented Generation Platform<br>
+      <span style="color:#64756d;">{mailing_address}</span><br>
+      You received this because you joined the SAMVAD Pro waitlist. &middot;
+      <a href="{unsubscribe_url}">Unsubscribe</a>
     </div>
   </div>
 </body>
@@ -212,6 +264,9 @@ https://samvad.ai
         msg["Subject"] = subject
         msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email or settings.smtp_user}>"
         msg["To"] = to_email
+        # RFC 8058 One-Click Unsubscribe headers (Gmail / Apple Mail / Yahoo requirement)
+        msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
+        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
 
         msg.attach(MIMEText(text_content, "plain", "utf-8"))
         msg.attach(MIMEText(html_content, "html", "utf-8"))

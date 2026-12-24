@@ -63,17 +63,16 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(DEFAULT_USER);
+  const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
 
   useEffect(() => {
-    // Restore session from localStorage on mount
+    // Restore only a real persisted session from localStorage (never flash a default user)
     try {
       if (localStorage.getItem(LOGGED_OUT_KEY) === "true") {
-        // The logged-out marker is client-only state restored after mount.
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setUser(null);
         setIsLoading(false);
@@ -83,34 +82,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const storedToken = localStorage.getItem(TOKEN_KEY);
       const storedUser = localStorage.getItem(USER_KEY);
 
-      if (storedUser) {
+      if (storedUser && storedToken) {
         const parsedUser = JSON.parse(storedUser);
         setUser(parsedUser);
-        if (storedToken) {
-          setToken(storedToken);
-          // Validate token against live backend; clear session on 401 expiry/revocation
-          getCurrentUser(storedToken)
-            .then((verified) => {
-              setUser(verified);
-              localStorage.setItem(USER_KEY, JSON.stringify(verified));
-            })
-            .catch((err: unknown) => {
-              if (err instanceof ApiClientError && err.statusCode === 401) {
-                setToken(null);
-                setUser(null);
-                localStorage.removeItem(TOKEN_KEY);
-                localStorage.removeItem(USER_KEY);
-                localStorage.setItem(LOGGED_OUT_KEY, "true");
-              }
-            });
-        }
+        setToken(storedToken);
+        // Validate token against live backend; clear session on 401 expiry/revocation
+        getCurrentUser(storedToken)
+          .then((verified) => {
+            setUser(verified);
+            localStorage.setItem(USER_KEY, JSON.stringify(verified));
+          })
+          .catch((err: unknown) => {
+            if (err instanceof ApiClientError && err.statusCode === 401) {
+              setToken(null);
+              setUser(null);
+              localStorage.removeItem(TOKEN_KEY);
+              localStorage.removeItem(USER_KEY);
+              localStorage.setItem(LOGGED_OUT_KEY, "true");
+            }
+          });
       } else {
-        // Persist default user session so it stays solid across all pages and refreshes
-        setUser(DEFAULT_USER);
-        localStorage.setItem(USER_KEY, JSON.stringify(DEFAULT_USER));
+        // Remove any legacy auto-seeded default demo user without a session token
+        if (storedUser) {
+          localStorage.removeItem(USER_KEY);
+        }
+        setUser(null);
       }
     } catch {
-      setUser(DEFAULT_USER);
+      setUser(null);
     } finally {
       setIsLoading(false);
     }

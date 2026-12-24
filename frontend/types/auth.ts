@@ -32,6 +32,7 @@ export interface SignupPayload {
   name: string;
   email: string;
   password: string;
+  age_confirmed?: boolean;
 }
 
 export interface GoogleAuthPayload {

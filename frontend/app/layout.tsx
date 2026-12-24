@@ -3,7 +3,6 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import { KnowledgeBaseProvider } from "@/context/KnowledgeBaseContext";
-import { CookieConsentBanner } from "@/components/layout/CookieConsentBanner";
 
 const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://samvad.ai"
@@ -87,7 +86,6 @@ export default function RootLayout({
           <AuthProvider>
             <KnowledgeBaseProvider>
               {children}
-              <CookieConsentBanner />
             </KnowledgeBaseProvider>
           </AuthProvider>
         </ThemeProvider>

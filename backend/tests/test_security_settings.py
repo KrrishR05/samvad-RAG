@@ -296,3 +296,50 @@ async def test_waitlist_honeypot_blocks_spam_bots(tmp_path):
         app.dependency_overrides.clear()
 
 
+@pytest.mark.asyncio
+async def test_waitlist_signed_unsubscribe_removes_entry(tmp_path):
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routes_auth import get_auth_store
+    from app.core.mailer import build_unsubscribe_token
+    from app.main import create_app
+
+    db_path = tmp_path / "unsub_waitlist.db"
+    local_db = DatabaseManager(database_url=None, sqlite_db_path=str(db_path))
+    store = AuthStore(db=local_db)
+    store.add_to_waitlist(email="member@example.com", name="Member")
+    assert store.is_on_waitlist("member@example.com") is True
+
+    valid_token = build_unsubscribe_token("member@example.com")
+    app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Tampered token rejected
+            r_bad = await client.get(
+                "/api/v1/auth/waitlist/unsubscribe",
+                params={"email": "member@example.com", "token": "badtoken"},
+            )
+            assert r_bad.status_code == 400
+            assert store.is_on_waitlist("member@example.com") is True
+
+            # Valid signed token removes user (GET)
+            r_ok = await client.get(
+                "/api/v1/auth/waitlist/unsubscribe",
+                params={"email": "member@example.com", "token": valid_token},
+            )
+            assert r_ok.status_code == 200
+            assert store.is_on_waitlist("member@example.com") is False
+
+            # Re-add and verify RFC 8058 POST one-click unsubscribe
+            store.add_to_waitlist(email="member@example.com", name="Member")
+            r_post = await client.post(
+                "/api/v1/auth/waitlist/unsubscribe",
+                params={"email": "member@example.com", "token": valid_token},
+            )
+            assert r_post.status_code == 200
+            assert store.is_on_waitlist("member@example.com") is False
+    finally:
+        app.dependency_overrides.clear()
+
+

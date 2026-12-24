@@ -1076,6 +1076,14 @@ function SettingsContent() {
                         </>
                       )}
                     </button>
+                    <p className="mt-2.5 text-[10.5px] text-[var(--text-muted)] leading-relaxed text-center">
+                      No charge today — joining the waitlist is free and does not start a subscription.
+                      When Pro launches, plans renew monthly at the disclosed price until cancelled;
+                      cancel anytime from Account &amp; Plan before the next billing date.{" "}
+                      <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--text-primary)]">
+                        Terms
+                      </a>
+                    </p>
                   </div>
                 </div>
               </section>
