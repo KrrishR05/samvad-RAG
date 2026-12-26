@@ -194,6 +194,83 @@ class AuthStore:
             conn.commit()
         return self.get_user_by_id(user_id)
 
+    def create_password_reset_token(
+        self,
+        email: str,
+        ttl_minutes: int = 30,
+    ) -> Optional[tuple[UserRecord, str]]:
+        """Generate a single-use, expiring password reset token (stores SHA-256 hash only)."""
+        normalized = email.strip().lower()
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        expires_at = (datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)).isoformat()
+        now = datetime.now(timezone.utc).isoformat()
+
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT * FROM users WHERE email = ?", (normalized,)).fetchone()
+            if not row:
+                return None
+            user_id = row["id"]
+            conn.execute(
+                """
+                UPDATE users
+                SET reset_token_hash = ?, reset_token_expires_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (token_hash, expires_at, now, user_id),
+            )
+            conn.commit()
+            return self._row_to_user(row), raw_token
+
+    def reset_password_with_token(self, raw_token: str, new_password: str) -> Optional[UserRecord]:
+        """Verify unexpired reset token, set new password, clear token, and revoke old sessions."""
+        cleaned = (raw_token or "").strip()
+        if not cleaned:
+            return None
+        token_hash = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat()
+
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE reset_token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if not row:
+                return None
+            expires_raw = row["reset_token_expires_at"]
+            if not expires_raw:
+                return None
+            try:
+                expires_dt = datetime.fromisoformat(str(expires_raw))
+                if expires_dt.tzinfo is None:
+                    expires_dt = expires_dt.replace(tzinfo=timezone.utc)
+            except ValueError:
+                return None
+            if expires_dt <= now_dt:
+                return None
+
+            user_id = row["id"]
+            salt = secrets.token_hex(16)
+            pw_hash = self.hash_password(new_password, salt)
+            conn.execute(
+                """
+                UPDATE users
+                SET password_hash = ?, salt = ?, reset_token_hash = NULL, reset_token_expires_at = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (pw_hash, salt, now_iso, user_id),
+            )
+            # Revoke all active sessions so compromised sessions cannot persist after password reset
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            conn.commit()
+
+        for tok, (_, rec) in list(self._token_cache.items()):
+            if rec.id == user_id:
+                self._token_cache.pop(tok, None)
+
+        return self.get_user_by_id(user_id)
+
     def create_or_update_google_user(
         self,
         *,

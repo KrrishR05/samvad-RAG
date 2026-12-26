@@ -140,13 +140,15 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
         """
     )
 
-    # Migrate users table to include email verification columns safely
+    # Migrate users table to include email verification & expiring password-reset columns safely
     if db.is_postgres:
         try:
             db.execute("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1;")
             db.execute("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS verification_token TEXT;")
+            db.execute("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS reset_token_hash TEXT;")
+            db.execute("ALTER TABLE public.users ADD COLUMN IF NOT EXISTS reset_token_expires_at TEXT;")
         except Exception as exc:
-            logger.debug("PostgreSQL users verification columns check: %s", exc)
+            logger.debug("PostgreSQL users verification/reset columns check: %s", exc)
     else:
         try:
             user_cols = [r["name"] for r in db.fetch_all("PRAGMA table_info(users);")]
@@ -154,8 +156,12 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
                 db.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1;")
             if "verification_token" not in user_cols:
                 db.execute("ALTER TABLE users ADD COLUMN verification_token TEXT;")
+            if "reset_token_hash" not in user_cols:
+                db.execute("ALTER TABLE users ADD COLUMN reset_token_hash TEXT;")
+            if "reset_token_expires_at" not in user_cols:
+                db.execute("ALTER TABLE users ADD COLUMN reset_token_expires_at TEXT;")
         except Exception as exc:
-            logger.debug("SQLite users verification columns check: %s", exc)
+            logger.debug("SQLite users verification/reset columns check: %s", exc)
 
     # 3. Analytics & Telemetry Traces
     db.execute_script(

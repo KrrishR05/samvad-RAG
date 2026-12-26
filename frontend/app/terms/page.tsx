@@ -57,7 +57,7 @@ const SECTIONS = [
     title: "7. Copyright & Grievance Redressal",
     items: [
       "We respect intellectual property rights. If you believe any publicly shared content on SAMVAD infringes your copyright or violates applicable Indian or international law, please contact our support team with the relevant link, proof of ownership, and your contact details.",
-      "Grievance & Copyright Contact: support@samvad.ai (update to your live domain email once deployed).",
+      "Grievance & Copyright Contact: samvad.support@gmail.com.",
       "Repeat infringers may have their accounts suspended or terminated.",
     ],
   },

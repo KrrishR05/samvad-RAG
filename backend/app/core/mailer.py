@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import smtplib
+from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr, formatdate, make_msgid
 from typing import Optional
 from urllib.parse import quote
 
@@ -260,10 +263,7 @@ Mailing Address: {mailing_address}
         return False
 
     try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email or settings.smtp_user}>"
-        msg["To"] = to_email
+        msg = _build_mime_message(subject, to_email)
         # RFC 8058 One-Click Unsubscribe headers (Gmail / Apple Mail / Yahoo requirement)
         msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
@@ -279,7 +279,7 @@ Mailing Address: {mailing_address}
                 server.starttls()
 
         if settings.smtp_password:
-            server.login(settings.smtp_user, settings.smtp_password)
+            server.login(settings.smtp_user, settings.smtp_password.replace(" ", ""))
 
         server.send_message(msg)
         server.quit()
@@ -290,20 +290,65 @@ Mailing Address: {mailing_address}
         return False
 
 
+def _build_mime_message(subject: str, to_email: str) -> MIMEMultipart:
+    """
+    Create a standards-compliant RFC 5322 MIME message with clean From/Reply-To,
+    Date, and Message-ID headers to avoid duplicate-address and spam penalties.
+    """
+    settings = get_settings()
+    from_email = (settings.smtp_from_email or settings.smtp_user or "").strip()
+    raw_name = re.sub(r"\s*<[^>]*>\s*", "", (settings.smtp_from_name or "SAMVAD | संवाद")).strip()
+    clean_name = raw_name or "SAMVAD | संवाद"
+    encoded_name = Header(clean_name, "utf-8").encode()
+    from_domain = from_email.split("@", 1)[1] if "@" in from_email else "samvad.local"
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = str(Header(subject, "utf-8"))
+    msg["From"] = formataddr((encoded_name, from_email))
+    msg["To"] = to_email
+    msg["Reply-To"] = from_email
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=from_domain)
+    return msg
+
+
+def _send_smtp_message(msg: MIMEMultipart, to_email: str, label: str) -> bool:
+    """Send a prepared MIME message using configured SMTP settings (strips Gmail app-password spaces)."""
+    settings = get_settings()
+    if not settings.smtp_host or not settings.smtp_user:
+        logger.info("%s email pending for %s (SMTP not configured).", label, to_email)
+        return False
+
+    try:
+        if settings.smtp_port == 465:
+            server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=15)
+        else:
+            server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15)
+            if settings.smtp_use_tls:
+                server.starttls()
+
+        if settings.smtp_password:
+            server.login(settings.smtp_user, settings.smtp_password.replace(" ", ""))
+
+        server.send_message(msg)
+        server.quit()
+        logger.info("Successfully dispatched %s email to %s", label, to_email)
+        return True
+    except Exception as exc:
+        logger.warning("Failed to send %s email to %s: %s", label, to_email, exc)
+        return False
+
+
 def send_verification_email(
     to_email: str,
     verification_token: str,
     name: Optional[str] = None,
 ) -> bool:
-    """
-    Send an account email-verification link when REQUIRE_EMAIL_VERIFICATION is enabled.
-
-    Returns True if delivered over SMTP, or False if SMTP is not yet configured.
-    """
+    """Send an account email-verification link when REQUIRE_EMAIL_VERIFICATION is enabled."""
     settings = get_settings()
     recipient_name = name.strip() if name and name.strip() else "Researcher"
-    origin = (settings.cors_origin_list[0] if settings.cors_origin_list else "http://localhost:3000").rstrip("/")
-    verify_url = f"{origin}/verify-email?token={verification_token}"
+    origin = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    verify_url = f"{origin}/verify-email?token={quote(verification_token)}"
     subject = "Verify your email for SAMVAD | संवाद"
 
     text_content = f"""Hello {recipient_name},
@@ -311,40 +356,131 @@ def send_verification_email(
 Welcome to SAMVAD! Please confirm your email address to activate your account:
 {verify_url}
 
-Verification Token: {verification_token}
-
 If you did not create this account, you can safely ignore this email.
+
+Warm regards,
+The SAMVAD Team
 """
+    html_content = f"""<!DOCTYPE html>
+<html><body style="font-family:-apple-system,Segoe UI,sans-serif;background:#0c1412;color:#f2f9f7;padding:32px 16px;margin:0;">
+  <div style="max-width:520px;margin:0 auto;background:#101c19;border:1px solid #214139;border-radius:16px;padding:28px;">
+    <h1 style="margin:0 0 12px;font-size:20px;color:#ffffff;">Verify your email</h1>
+    <p style="font-size:14px;color:#a0bfb7;line-height:1.6;">Hello <strong style="color:#f2f9f7;">{recipient_name}</strong>, please confirm your email address to activate your SAMVAD account.</p>
+    <p style="margin:24px 0;"><a href="{verify_url}" style="display:inline-block;padding:12px 22px;background:#a78bfa;color:#0c1412;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Verify Email Address</a></p>
+    <p style="font-size:12px;color:#64857d;line-height:1.5;">Or copy this link into your browser:<br><span style="color:#a0bfb7;word-break:break-all;">{verify_url}</span></p>
+    <p style="font-size:11px;color:#64857d;margin-top:24px;border-top:1px solid #19312b;padding-top:14px;">If you did not create a SAMVAD account, you can safely ignore this email.</p>
+  </div>
+</body></html>"""
 
-    if not settings.smtp_host or not settings.smtp_user:
-        logger.info(
-            "Verification email pending for %s (SMTP not configured; token generated).",
-            to_email,
-        )
-        return False
+    msg = _build_mime_message(subject, to_email)
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    return _send_smtp_message(msg, to_email, "verification")
 
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email or settings.smtp_user}>"
-        msg["To"] = to_email
-        msg.attach(MIMEText(text_content, "plain", "utf-8"))
 
-        if settings.smtp_port == 465:
-            server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=12)
-        else:
-            server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=12)
-            if settings.smtp_use_tls:
-                server.starttls()
+def send_password_reset_email(
+    to_email: str,
+    reset_token: str,
+    name: Optional[str] = None,
+    ttl_minutes: int = 30,
+) -> bool:
+    """Send a single-use, expiring password-reset link over SMTP."""
+    settings = get_settings()
+    recipient_name = name.strip() if name and name.strip() else "Researcher"
+    origin = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    reset_url = f"{origin}/reset-password?token={quote(reset_token)}"
+    subject = "Reset your SAMVAD password"
 
-        if settings.smtp_password:
-            server.login(settings.smtp_user, settings.smtp_password)
+    text_content = f"""Hello {recipient_name},
 
-        server.send_message(msg)
-        server.quit()
-        logger.info("Dispatched verification email to %s", to_email)
-        return True
-    except Exception as exc:
-        logger.warning("Failed to send verification email to %s: %s", to_email, exc)
-        return False
+We received a request to reset your SAMVAD account password.
+Use the link below within {ttl_minutes} minutes (single use):
+{reset_url}
+
+If you did not request a password reset, you can safely ignore this email — your password will remain unchanged.
+
+Warm regards,
+The SAMVAD Team
+"""
+    html_content = f"""<!DOCTYPE html>
+<html><body style="font-family:-apple-system,Segoe UI,sans-serif;background:#0c1412;color:#f2f9f7;padding:32px 16px;margin:0;">
+  <div style="max-width:520px;margin:0 auto;background:#101c19;border:1px solid #214139;border-radius:16px;padding:28px;">
+    <h1 style="margin:0 0 12px;font-size:20px;color:#ffffff;">Reset your password</h1>
+    <p style="font-size:14px;color:#a0bfb7;line-height:1.6;">Hello <strong style="color:#f2f9f7;">{recipient_name}</strong>, click below to set a new password for your SAMVAD account. This link expires in <strong style="color:#f2f9f7;">{ttl_minutes} minutes</strong> and can only be used once.</p>
+    <p style="margin:24px 0;"><a href="{reset_url}" style="display:inline-block;padding:12px 22px;background:#a78bfa;color:#0c1412;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Reset Password</a></p>
+    <p style="font-size:12px;color:#64857d;line-height:1.5;">Or copy this link into your browser:<br><span style="color:#a0bfb7;word-break:break-all;">{reset_url}</span></p>
+    <p style="font-size:11px;color:#64857d;margin-top:24px;border-top:1px solid #19312b;padding-top:14px;">If you did not request this reset, you can safely ignore this email.</p>
+  </div>
+</body></html>"""
+
+    msg = _build_mime_message(subject, to_email)
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    return _send_smtp_message(msg, to_email, "password reset")
+
+
+def send_welcome_email(
+    to_email: str,
+    name: Optional[str] = None,
+) -> bool:
+    """Send a warm branded welcome email to newly registered SAMVAD users."""
+    settings = get_settings()
+    recipient_name = name.strip() if name and name.strip() else "Researcher"
+    site_url = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    subject = "Welcome to SAMVAD | संवाद"
+
+    text_content = f"""Hello {recipient_name},
+
+Welcome to SAMVAD — Intelligence Through Evidence!
+
+Your research workspace is ready. Here's how to get started:
+• Upload your documents (PDF, DOCX, TXT, Markdown, HTML, JSON) in Knowledge Base.
+• Ask questions by text or voice across English, Hindi, Bengali, Tamil, Telugu, and Marathi.
+• Click any citation badge [1], [2] to inspect the exact source passage and pipeline trace.
+• Optional: Connect your own LLM API key anytime in Settings -> Backend & Models.
+
+Open your workspace:
+{site_url}
+
+Need help or have feedback? Simply reply to this email or contact samvad.support@gmail.com.
+
+Warm regards,
+The SAMVAD Team
+{settings.company_mailing_address}
+"""
+    html_content = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>{subject}</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#0c1412;color:#f2f9f7;margin:0;padding:32px 16px;">
+  <div style="max-width:540px;margin:0 auto;background-color:#101c19;border:1px solid #214139;border-radius:16px;overflow:hidden;">
+    <div style="background:#152723;padding:28px 24px;border-bottom:1px solid #214139;text-align:center;">
+      <div style="font-size:11px;font-family:monospace;letter-spacing:2px;color:#a78bfa;text-transform:uppercase;margin-bottom:8px;">Intelligence Through Evidence</div>
+      <h1 style="margin:0;font-size:24px;font-weight:700;color:#ffffff;">Welcome to SAMVAD</h1>
+    </div>
+    <div style="padding:28px 24px;font-size:14px;line-height:1.65;color:#cbd5d1;">
+      <p style="margin-top:0;">Hello <strong style="color:#f2f9f7;">{recipient_name}</strong>,</p>
+      <p>Your account is ready. You now have your own isolated, evidence-grounded multilingual research workspace.</p>
+      <ul style="padding-left:18px;margin:18px 0;color:#a0bfb7;font-size:13px;line-height:1.7;">
+        <li><strong style="color:#f2f9f7;">Upload documents:</strong> PDF, DOCX, TXT, Markdown, HTML, and JSON in your Knowledge Base.</li>
+        <li><strong style="color:#f2f9f7;">Ask by text or voice:</strong> English, Hindi, Bengali, Tamil, Telugu, and Marathi with auto-detection.</li>
+        <li><strong style="color:#f2f9f7;">Verify every answer:</strong> Click inline citations to inspect the exact retrieved passages.</li>
+        <li><strong style="color:#f2f9f7;">Optional BYOK:</strong> Connect your own LLM API key anytime in Settings.</li>
+      </ul>
+      <p style="text-align:center;margin:26px 0 12px;">
+        <a href="{site_url}" style="display:inline-block;padding:12px 26px;background-color:#a78bfa;color:#0c1412;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Open Research Workspace</a>
+      </p>
+      <p style="font-size:12px;color:#64857d;text-align:center;margin-bottom:0;">Questions or feedback? Just reply to this email.</p>
+    </div>
+    <div style="padding:18px 24px;background-color:#0c1412;border-top:1px solid #19312b;text-align:center;font-size:11px;color:#64857d;line-height:1.6;">
+      SAMVAD | संवाद &middot; {settings.company_mailing_address}<br>
+      samvad.support@gmail.com
+    </div>
+  </div>
+</body>
+</html>"""
+
+    msg = _build_mime_message(subject, to_email)
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    return _send_smtp_message(msg, to_email, "welcome")
 

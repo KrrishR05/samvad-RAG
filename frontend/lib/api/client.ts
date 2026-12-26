@@ -40,16 +40,12 @@ export function getAuthHeaders(): Record<string, string> {
       }
     }
     if (!headers["X-User-ID"]) {
-      if (localStorage.getItem("samvad_explicit_logout") !== "true") {
-        headers["X-User-ID"] = "usr_krrish_default";
-      } else {
-        let guestId = localStorage.getItem("samvad_guest_id");
-        if (!guestId) {
-          guestId = "guest_" + Math.random().toString(36).substring(2, 10);
-          localStorage.setItem("samvad_guest_id", guestId);
-        }
-        headers["X-User-ID"] = guestId;
+      let guestId = localStorage.getItem("samvad_guest_id");
+      if (!guestId) {
+        guestId = "guest_" + Math.random().toString(36).substring(2, 10);
+        localStorage.setItem("samvad_guest_id", guestId);
       }
+      headers["X-User-ID"] = guestId;
     }
   } catch {
     // ignore storage restrictions

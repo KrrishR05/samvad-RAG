@@ -108,6 +108,23 @@ class EmailVerifyRequest(BaseModel):
     token: str = Field(..., min_length=8, max_length=256, description="Email verification token")
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., description="Registered email address")
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        cleaned = v.strip().lower()
+        if not _EMAIL_REGEX.match(cleaned):
+            raise ValueError("Invalid email format.")
+        return cleaned
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256, description="Single-use password reset token")
+    new_password: str = Field(..., min_length=8, max_length=128, description="New account password (min 8 chars)")
+
+
 class DeleteAccountRequest(BaseModel):
     password: Optional[str] = Field(default=None, max_length=128, description="Current account password")
     confirm_text: Optional[str] = Field(default=None, max_length=32, description="Deprecated; password is required")

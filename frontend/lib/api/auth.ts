@@ -107,6 +107,34 @@ export async function setUserPassword(
   return res.user;
 }
 
+export async function verifyEmailToken(
+  token: string
+): Promise<AuthResponse> {
+  return authFetch<AuthResponse>("/api/v1/auth/verify-email", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function requestPasswordReset(
+  email: string
+): Promise<{ status: string; message: string }> {
+  return authFetch<{ status: string; message: string }>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  new_password: string
+): Promise<{ status: string; message: string }> {
+  return authFetch<{ status: string; message: string }>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, new_password }),
+  });
+}
+
 export async function deleteUserAccount(
   token: string,
   payload: { password?: string; confirm_text?: string }
@@ -122,8 +150,8 @@ export async function deleteUserAccount(
 
 /**
  * Derive crisp avatar initials from a display name:
- * - Single word ("Krrish") -> "K"
- * - Multiple words ("Krrish Raj") -> "KR"
+ * - Single word ("Priya") -> "P"
+ * - Multiple words ("Priya Sharma") -> "PS"
  */
 export function getUserInitials(name: string): string {
   const parts = (name || "")

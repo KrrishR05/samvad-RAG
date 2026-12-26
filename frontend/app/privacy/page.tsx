@@ -60,7 +60,7 @@ const SECTIONS = [
     title: "7. Changes & Contact",
     items: [
       "We may update this Privacy Policy as SAMVAD evolves and new deployment features launch. Material updates will be reflected by updating the date below.",
-      "For privacy questions or data requests, reach out through the official support contact published on SAMVAD's website.",
+      "For privacy questions or data requests, contact us at samvad.support@gmail.com.",
     ],
   },
 ];

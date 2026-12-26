@@ -3,6 +3,7 @@
 import React, {
   createContext,
   startTransition,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -30,18 +31,6 @@ const TOKEN_KEY = "samvad_auth_token";
 const USER_KEY = "samvad_auth_user";
 const LOGGED_OUT_KEY = "samvad_explicit_logout";
 
-// Default standard user matching user's ChatGPT profile screenshot
-export const DEFAULT_USER: User = {
-  id: "usr_krrish_default",
-  email: "krrish@samvad.ai",
-  name: "Krrish",
-  provider: "email",
-  plan: "free",
-  has_password: true,
-  created_at: new Date().toISOString(),
-  updated_at: new Date().toISOString(),
-};
-
 interface AuthContextType {
   user: User | null;
   token: string | null;
@@ -52,8 +41,9 @@ interface AuthContextType {
   openAuthModal: (mode?: "login" | "signup") => void;
   closeAuthModal: () => void;
   login: (credentials: LoginPayload) => Promise<void>;
-  signup: (credentials: SignupPayload) => Promise<void>;
+  signup: (credentials: SignupPayload) => Promise<{ requiresVerification: boolean; message: string }>;
   loginWithGoogle: (payload: GoogleAuthPayload) => Promise<void>;
+  applySession: (token: string, user: User) => void;
   logout: () => void;
   updateProfile: (data: ProfileUpdatePayload) => Promise<void>;
   setPassword: (payload: { current_password?: string; new_password: string }) => Promise<void>;
@@ -139,16 +129,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signup = async (credentials: SignupPayload) => {
+  const signup = async (
+    credentials: SignupPayload
+  ): Promise<{ requiresVerification: boolean; message: string }> => {
     setIsLoading(true);
     try {
-      localStorage.removeItem(LOGGED_OUT_KEY);
       const resp = await signupUser(credentials);
+      // When REQUIRE_EMAIL_VERIFICATION=true the backend returns token="" until confirmed
+      if (!resp.token) {
+        return {
+          requiresVerification: true,
+          message:
+            resp.message ||
+            "Account created! Please check your email to verify your address before logging in.",
+        };
+      }
+      localStorage.removeItem(LOGGED_OUT_KEY);
       setUser(resp.user);
       setToken(resp.token);
       localStorage.setItem(TOKEN_KEY, resp.token);
       localStorage.setItem(USER_KEY, JSON.stringify(resp.user));
       closeAuthModal();
+      return { requiresVerification: false, message: resp.message };
     } finally {
       setIsLoading(false);
     }
@@ -168,6 +170,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
     }
   };
+
+  const applySession = useCallback((nextToken: string, nextUser: User) => {
+    localStorage.removeItem(LOGGED_OUT_KEY);
+    setUser(nextUser);
+    setToken(nextToken);
+    localStorage.setItem(TOKEN_KEY, nextToken);
+    localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+  }, []);
 
   const logout = () => {
     if (token) {
@@ -245,6 +255,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         signup,
         loginWithGoogle,
+        applySession,
         logout,
         updateProfile,
         setPassword,

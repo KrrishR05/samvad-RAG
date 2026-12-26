@@ -343,3 +343,125 @@ async def test_waitlist_signed_unsubscribe_removes_entry(tmp_path):
         app.dependency_overrides.clear()
 
 
+@pytest.mark.asyncio
+async def test_password_reset_token_single_use_and_revokes_sessions(tmp_path):
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routes_auth import get_auth_store
+    from app.main import create_app
+
+    db_path = tmp_path / "reset_pw.db"
+    local_db = DatabaseManager(database_url=None, sqlite_db_path=str(db_path))
+    store = AuthStore(db=local_db)
+    user = store.create_user_with_password(
+        email="reset@example.com",
+        password="OldStr0ng!Password",
+        name="Reset User",
+        email_verified=True,
+    )
+    old_session = store.create_session(user.id, days_valid=7)
+    created = store.create_password_reset_token("reset@example.com", ttl_minutes=30)
+    assert created is not None
+    _, raw_token = created
+
+    app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Invalid token rejected
+            r_bad = await client.post(
+                "/api/v1/auth/reset-password",
+                json={"token": "x" * 32, "new_password": "NewStr0ng!Password9"},
+            )
+            assert r_bad.status_code == 400
+
+            # Valid token updates password and revokes old session
+            r_ok = await client.post(
+                "/api/v1/auth/reset-password",
+                json={"token": raw_token, "new_password": "NewStr0ng!Password9"},
+            )
+            assert r_ok.status_code == 200
+            assert store.get_user_from_token(old_session) is None
+            assert store.verify_credentials("reset@example.com", "OldStr0ng!Password") is None
+            assert store.verify_credentials("reset@example.com", "NewStr0ng!Password9") is not None
+
+            # Reusing same token fails (single-use)
+            r_reuse = await client.post(
+                "/api/v1/auth/reset-password",
+                json={"token": raw_token, "new_password": "AnotherStr0ng!Pw12"},
+            )
+            assert r_reuse.status_code == 400
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_welcome_email_sent_once_for_new_users(tmp_path, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routes_auth import get_auth_store
+    from app.main import create_app
+
+    welcome_sent: list[tuple[str, str | None]] = []
+    verify_sent: list[tuple[str, str, str | None]] = []
+    monkeypatch.setattr(
+        "app.api.routes_auth.send_welcome_email",
+        lambda to_email, name=None: welcome_sent.append((to_email, name)) or True,
+    )
+    monkeypatch.setattr(
+        "app.api.routes_auth.send_verification_email",
+        lambda to_email, verification_token, name=None: verify_sent.append((to_email, verification_token, name)) or True,
+    )
+    verify_cfg = Settings(environment=Environment.DEVELOPMENT, require_email_verification=True)
+    monkeypatch.setattr("app.api.routes_auth.get_settings", lambda: verify_cfg)
+
+    db_path = tmp_path / "welcome_email.db"
+    local_db = DatabaseManager(database_url=None, sqlite_db_path=str(db_path))
+    store = AuthStore(db=local_db)
+    app = create_app()
+    app.dependency_overrides[get_auth_store] = lambda: store
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Signup with verification enabled sends verification email ONLY (no welcome yet, no session token)
+            r_su = await client.post(
+                "/api/v1/auth/signup",
+                json={"name": "New Person", "email": "new@example.com", "password": "Str0ng!Password99"},
+            )
+            assert r_su.status_code == 201
+            assert r_su.json()["token"] == ""
+            assert len(verify_sent) == 1
+            assert welcome_sent == []
+
+            # Failed verification sends NO welcome email
+            r_bad_v = await client.post("/api/v1/auth/verify-email", json={"token": "invalid_token_123"})
+            assert r_bad_v.status_code == 400
+            assert welcome_sent == []
+
+            # Valid verification returns a live session token AND sends welcome email
+            _, v_token, _ = verify_sent[0]
+            r_ok_v = await client.post("/api/v1/auth/verify-email", json={"token": v_token})
+            assert r_ok_v.status_code == 200
+            assert r_ok_v.json()["token"] != ""
+            assert store.get_user_from_token(r_ok_v.json()["token"]) is not None
+            assert welcome_sent == [("new@example.com", "New Person")]
+
+            # First-time Google signup sends welcome email
+            r_g1 = await client.post(
+                "/api/v1/auth/google",
+                json={"google_id": "g_new_1", "email": "gnew@example.com", "name": "Google New"},
+            )
+            assert r_g1.status_code == 200
+            assert welcome_sent == [("new@example.com", "New Person"), ("gnew@example.com", "Google New")]
+
+            # Returning Google login does NOT resend welcome email
+            r_g2 = await client.post(
+                "/api/v1/auth/google",
+                json={"google_id": "g_new_1", "email": "gnew@example.com", "name": "Google New"},
+            )
+            assert r_g2.status_code == 200
+            assert len(welcome_sent) == 2
+    finally:
+        app.dependency_overrides.clear()
+
+

@@ -22,14 +22,16 @@ from collections import defaultdict
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
 
 from app.core.auth_store import AuthStore, UserRecord, get_auth_store
 from app.core.config import get_settings
 from app.core.mailer import (
+    send_password_reset_email,
     send_verification_email,
     send_waitlist_confirmation_email,
+    send_welcome_email,
     verify_unsubscribe_token,
 )
 from app.core.password_security import get_signup_guard, is_password_leaked_or_weak
@@ -37,9 +39,11 @@ from app.schemas.auth import (
     AuthResponse,
     DeleteAccountRequest,
     EmailVerifyRequest,
+    ForgotPasswordRequest,
     GoogleAuthRequest,
     LoginRequest,
     ProfileUpdateRequest,
+    ResetPasswordRequest,
     SetPasswordRequest,
     SignupRequest,
     StatusMessageResponse,
@@ -99,6 +103,7 @@ def _to_user_dto(record: UserRecord) -> UserDTO:
 async def signup(
     request: Request,
     payload: SignupRequest,
+    background_tasks: BackgroundTasks,
     store: AuthStore = Depends(get_auth_store),
 ) -> AuthResponse:
     settings = get_settings()
@@ -135,7 +140,8 @@ async def signup(
         verification_token=verify_token,
     )
     if settings.require_email_verification and verify_token:
-        send_verification_email(
+        background_tasks.add_task(
+            send_verification_email,
             to_email=user.email,
             verification_token=verify_token,
             name=user.name,
@@ -146,6 +152,7 @@ async def signup(
             message="Account created! Please check your email to verify your address before logging in.",
         )
 
+    background_tasks.add_task(send_welcome_email, to_email=user.email, name=user.name)
     token = store.create_session(user.id)
     return AuthResponse(
         token=token,
@@ -156,20 +163,28 @@ async def signup(
 
 @router.post(
     "/verify-email",
-    response_model=StatusMessageResponse,
-    summary="Confirm a new user's email address with a verification token",
+    response_model=AuthResponse,
+    summary="Confirm a new user's email address, sign them in, and send welcome email",
 )
 async def verify_email(
     payload: EmailVerifyRequest,
+    background_tasks: BackgroundTasks,
     store: AuthStore = Depends(get_auth_store),
-) -> StatusMessageResponse:
+) -> AuthResponse:
     user = store.verify_email_token(payload.token)
-    if not user:
+    if not user or not store.is_email_verified(user.id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired email verification token.",
         )
-    return StatusMessageResponse(message=f"Email verified for {user.email}. You can now log in.")
+    token = store.create_session(user.id)
+    # Welcome email is sent strictly after email verification succeeds and session is issued
+    background_tasks.add_task(send_welcome_email, to_email=user.email, name=user.name)
+    return AuthResponse(
+        token=token,
+        user=_to_user_dto(user),
+        message=f"Email verified for {user.email}. You are now signed in!",
+    )
 
 
 @router.get(
@@ -179,15 +194,74 @@ async def verify_email(
 )
 async def verify_email_get(
     token: str,
+    background_tasks: BackgroundTasks,
     store: AuthStore = Depends(get_auth_store),
 ) -> StatusMessageResponse:
     user = store.verify_email_token(token)
-    if not user:
+    if not user or not store.is_email_verified(user.id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired email verification token.",
         )
+    background_tasks.add_task(send_welcome_email, to_email=user.email, name=user.name)
     return StatusMessageResponse(message=f"Email verified for {user.email}. You can now log in.")
+
+
+@router.post(
+    "/forgot-password",
+    response_model=StatusMessageResponse,
+    summary="Send a single-use, 30-minute expiring password reset link",
+)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    created = store.create_password_reset_token(str(payload.email), ttl_minutes=30)
+    if created:
+        user, raw_token = created
+        send_password_reset_email(
+            to_email=user.email,
+            reset_token=raw_token,
+            name=user.name,
+            ttl_minutes=30,
+        )
+    # Generic response prevents email enumeration
+    return StatusMessageResponse(
+        message="If an account exists for that email, a password reset link has been sent (expires in 30 minutes)."
+    )
+
+
+@router.post(
+    "/reset-password",
+    response_model=StatusMessageResponse,
+    summary="Reset password using a valid, unexpired single-use reset token",
+)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    settings = get_settings()
+    if len(payload.new_password) < settings.min_password_length:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Password must be at least {settings.min_password_length} characters long.",
+        )
+
+    if settings.check_leaked_passwords:
+        is_bad, reason = is_password_leaked_or_weak(payload.new_password)
+        if is_bad:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=reason,
+            )
+
+    updated = store.reset_password_with_token(payload.token, payload.new_password)
+    if not updated:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset link. Please request a new one.",
+        )
+    return StatusMessageResponse(message="Password updated successfully. You can now sign in with your new password.")
 
 
 @router.post(
@@ -222,7 +296,11 @@ async def login(payload: LoginRequest, store: AuthStore = Depends(get_auth_store
     response_model=AuthResponse,
     summary="Authenticate with Google (Google Identity Services ID Token)",
 )
-async def google_auth(payload: GoogleAuthRequest, store: AuthStore = Depends(get_auth_store)) -> AuthResponse:
+async def google_auth(
+    payload: GoogleAuthRequest,
+    background_tasks: BackgroundTasks,
+    store: AuthStore = Depends(get_auth_store),
+) -> AuthResponse:
     settings = get_settings()
     is_prod = settings.environment.value == "production"
 
@@ -279,12 +357,15 @@ async def google_auth(payload: GoogleAuthRequest, store: AuthStore = Depends(get
             detail="Incomplete Google authentication payload: both google_id and email are required.",
         )
 
+    is_new_google_user = store.get_user_by_email(email) is None
     user = store.create_or_update_google_user(
         google_id=google_id,
         email=email,
         name=name or "Google User",
         avatar_url=avatar_url,
     )
+    if is_new_google_user:
+        background_tasks.add_task(send_welcome_email, to_email=user.email, name=user.name)
     token = store.create_session(user.id)
     return AuthResponse(
         token=token,

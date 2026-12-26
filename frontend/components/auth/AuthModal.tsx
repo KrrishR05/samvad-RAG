@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { requestPasswordReset } from "@/lib/api/auth";
 
 export function AuthModal() {
   const {
@@ -20,6 +21,8 @@ export function AuthModal() {
   const [name, setName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resetSending, setResetSending] = useState(false);
   const [isNewUser, setIsNewUser] = useState(false);
   const [phoneStep, setPhoneStep] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -126,11 +129,15 @@ export function AuthModal() {
           setError("Password must be at least 8 characters.");
           return;
         }
-        await signup({
+        const result = await signup({
           name: name.trim(),
           email: email.trim().toLowerCase(),
           password,
         });
+        if (result.requiresVerification) {
+          setNotice(result.message);
+          setPassword("");
+        }
       } else {
         await login({
           email: email.trim().toLowerCase(),
@@ -155,10 +162,34 @@ export function AuthModal() {
     setError("SMS verification service is in private beta. Please continue with Google or Email.");
   };
 
+  const handleForgotPassword = async () => {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed) {
+      setError("Please enter your email address first.");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setResetSending(true);
+    try {
+      const res = await requestPasswordReset(trimmed);
+      setNotice(res.message);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send password reset link right now."
+      );
+    } finally {
+      setResetSending(false);
+    }
+  };
+
   const resetModal = () => {
     setStep("email");
     setPhoneStep(false);
     setError(null);
+    setNotice(null);
     setPassword("");
     closeAuthModal();
   };
@@ -202,6 +233,13 @@ export function AuthModal() {
               <line x1="12" y1="16" x2="12.01" y2="16" />
             </svg>
             <span className="leading-tight">{error}</span>
+          </div>
+        )}
+
+        {/* Success / Email Sent Notice */}
+        {notice && (
+          <div className="mb-4 p-3 rounded-xl bg-[var(--status-success-soft)] border border-[var(--status-success)]/35 text-[var(--status-success)] text-xs leading-relaxed animate-in fade-in">
+            {notice}
           </div>
         )}
 
@@ -302,7 +340,8 @@ export function AuthModal() {
                 <input
                   type="text"
                   required
-                  placeholder="Krrish Raj"
+                  autoComplete="name"
+                  placeholder="Your full name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none transition-colors text-[var(--text-primary)] placeholder-[var(--text-muted)]"
@@ -318,10 +357,11 @@ export function AuthModal() {
                 {!isNewUser && (
                   <button
                     type="button"
-                    onClick={() => alert("Password reset via email will be enabled once SAMVAD SMTP is configured. Contact support for assistance.")}
-                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors"
+                    disabled={resetSending}
+                    onClick={() => void handleForgotPassword()}
+                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    Forgot password?
+                    {resetSending ? "Sending..." : "Forgot password?"}
                   </button>
                 )}
               </div>
@@ -329,6 +369,8 @@ export function AuthModal() {
                 <input
                   type={showPassword ? "text" : "password"}
                   required
+                  autoComplete={isNewUser ? "new-password" : "current-password"}
+                  name={isNewUser ? "new-password" : "password"}
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -374,7 +416,9 @@ export function AuthModal() {
                 type="button"
                 onClick={() => {
                   setIsNewUser((prev) => !prev);
+                  setPassword("");
                   setError(null);
+                  setNotice(null);
                 }}
                 className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
               >
