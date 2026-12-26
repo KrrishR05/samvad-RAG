@@ -29,6 +29,7 @@
   /* Soft Lavender Brand Accent (#A78BFA) */
   --brand-lavender: #A78BFA;
   --accent: #A78BFA;
+  --accent-fg: #0C1412;
   --accent-hover: #BBA2FB;
   --accent-soft: rgba(167, 139, 250, 0.14);
   --accent-border: rgba(167, 139, 250, 0.35);
@@ -75,6 +76,7 @@ html[data-theme="light"] {
 
   --brand-lavender: #7C3AED;
   --accent: #7C3AED;
+  --accent-fg: #FFFFFF;
   --accent-hover: #6D28D9;
   --accent-soft: rgba(124, 58, 237, 0.1);
   --accent-border: rgba(124, 58, 237, 0.3);

@@ -56,7 +56,6 @@ class ApiKeyMiddleware(BaseHTTPMiddleware):
             # When no API key is configured, allow all traffic (dev mode)
             return await call_next(request)
 
-        # Check X-API-Key header
         provided_key = request.headers.get("X-API-Key")
         if not provided_key:
             # Check Authorization: Bearer <token>

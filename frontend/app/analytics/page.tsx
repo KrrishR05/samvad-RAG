@@ -212,7 +212,7 @@ export default function AnalyticsPage() {
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-white transition-all cursor-pointer shadow-xs disabled:opacity-50"
             title="Submit a benchmark test query to populate stage telemetry"
           >
-            <span>{runningBenchmark ? "Executing..." : "⚡ Run Benchmark Query"}</span>
+            <span>{runningBenchmark ? "Executing..." : "Run Benchmark Query"}</span>
           </button>
 
           <button
@@ -261,7 +261,7 @@ export default function AnalyticsPage() {
                 <span className="text-[var(--text-secondary)]">Auto-Refresh (5s)</span>
               </label>
               {autoRefresh && (
-                <span className="w-2 h-2 rounded-full bg-[var(--status-success)] animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-[var(--status-success)]" aria-label="Auto-refresh active" />
               )}
             </div>
           </div>
@@ -412,7 +412,7 @@ export default function AnalyticsPage() {
                   disabled={runningBenchmark}
                   className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white hover:opacity-95 shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  {runningBenchmark ? "Executing..." : "⚡ Execute Benchmark Query"}
+                  {runningBenchmark ? "Executing..." : "Execute Benchmark Query"}
                 </button>
               </div>
             ) : (

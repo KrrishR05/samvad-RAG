@@ -31,7 +31,7 @@ export default function TextQueryInput({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Or type your question here..."
           disabled={isLoading}
-          className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted outline-none disabled:opacity-50"
+          className="flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded disabled:opacity-50"
         />
         <button
           id="text-query-submit"

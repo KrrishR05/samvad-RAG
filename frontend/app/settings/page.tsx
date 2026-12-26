@@ -101,7 +101,9 @@ function SettingsContent() {
             setWaitlistPos(res.position ?? null);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          // Waitlist status lookup is optional on initial settings render
+        });
     }
   }, [user]);
 
@@ -1023,9 +1025,8 @@ function SettingsContent() {
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-2">
-                        <span className="font-display font-bold text-base text-[var(--accent)] flex items-center gap-1.5">
-                          <span>SAMVAD Pro</span>
-                          <span className="text-xs">✦</span>
+                        <span className="font-display font-bold text-base text-[var(--accent)]">
+                          SAMVAD Pro
                         </span>
                         <span className="text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-semibold uppercase tracking-wider">
                           Coming Soon
@@ -1038,7 +1039,7 @@ function SettingsContent() {
                         Heavy research workspace with priority compute and custom fine-tuning.
                       </p>
                       <ul className="text-xs text-[var(--text-secondary)] space-y-2 mb-4">
-                        <li className="flex items-center gap-2 text-[var(--text-primary)] font-medium">✦ Everything in Free, plus:</li>
+                        <li className="flex items-center gap-2 text-[var(--text-primary)] font-medium">Everything in Free, plus:</li>
                         <li className="flex items-center gap-2">✓ Unlimited knowledge base documents</li>
                         <li className="flex items-center gap-2">✓ Deep multi-pass intensity reranking & reasoning</li>
                         <li className="flex items-center gap-2">✓ Priority Sarvam Bulbul Indic voice synthesis</li>
@@ -1070,10 +1071,7 @@ function SettingsContent() {
                           <span>On Early Access Waitlist {waitlistPos ? `(#${waitlistPos})` : ""}</span>
                         </>
                       ) : (
-                        <>
-                          <span className="text-sm">✦</span>
-                          <span>Notify Me When Pro Launches</span>
-                        </>
+                        <span>Notify Me When Pro Launches</span>
                       )}
                     </button>
                     <p className="mt-2.5 text-[10.5px] text-[var(--text-muted)] leading-relaxed text-center">

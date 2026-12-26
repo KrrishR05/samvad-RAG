@@ -415,8 +415,8 @@ class PipelineOrchestrator:
                     res = on_event({"event": "stage_start", "stage": st.value})
                     if inspect.isawaitable(res):
                         await res
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("on_event stage_start callback failed for %s: %s", st.value, exc)
 
         async def _complete_stage(
             output: Optional[dict[str, Any]] = None,
@@ -435,8 +435,8 @@ class PipelineOrchestrator:
                     })
                     if inspect.isawaitable(res):
                         await res
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("on_event stage_complete callback failed for %s: %s", sr.stage.value, exc)
             return sr
 
         # Select retriever strategy
@@ -517,8 +517,8 @@ class PipelineOrchestrator:
                 if routed_key in self.retrievers:
                     chosen_key = routed_key
                     active_retriever = self.retrievers[routed_key]
-            except Exception:
-                pass  # Fall back to initially selected active_retriever
+            except Exception as exc:
+                logger.warning("Adaptive query router failed; falling back to '%s': %s", chosen_key, exc)
 
         # 3. Retrieval
         await _begin_stage(PipelineStage.RETRIEVING)
@@ -752,8 +752,8 @@ class PipelineOrchestrator:
                 gen_kwargs["intensity"] = intensity
             if "history" in sig.parameters and history:
                 gen_kwargs["history"] = history
-        except Exception:
-            pass
+        except (TypeError, ValueError) as exc:
+            logger.debug("Could not inspect generator signature for optional kwargs: %s", exc)
 
         gen_result = await asyncio.wait_for(
             active_generator.generate(

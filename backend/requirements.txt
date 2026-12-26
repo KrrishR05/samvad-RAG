@@ -1,11 +1,19 @@
 # SAMVAD Backend Dependencies
 # Core
 fastapi>=0.115.0
+starlette>=0.41.0
 uvicorn[standard]>=0.34.0
 pydantic>=2.10.0
 pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
 python-multipart>=0.0.20
+
+# Database
+psycopg2-binary>=2.9.9
+
+# Document Parsing
+pymupdf>=1.24.0
+python-docx>=1.1.0
 
 # HTTP
 httpx>=0.28.0
@@ -14,9 +22,8 @@ httpx>=0.28.0
 pytest>=8.3.0
 pytest-asyncio>=0.25.0
 
-# --- Future Dependencies (uncomment when implementing) ---
-# STT Providers
-# sarvam-ai>=0.1.0
+# STT / TTS Providers
+sarvamai>=0.1.0
 # elevenlabs>=1.0.0
 
 # Embeddings & Vector DB

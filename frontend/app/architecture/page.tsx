@@ -274,7 +274,7 @@ export default function ArchitecturePage() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-white transition-all cursor-pointer shadow-xs disabled:opacity-50"
             title="Execute live diagnostics check against all pipeline subsystems"
           >
-            <span>{probing ? "Probing..." : "⚡ Run Live Health Probe"}</span>
+            <span>{probing ? "Probing..." : "Run Live Health Probe"}</span>
           </button>
           <button
             type="button"
@@ -302,7 +302,7 @@ export default function ArchitecturePage() {
 
             {probeLatency !== null && (
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--status-success-soft)] border border-[var(--status-success)]/30 text-[var(--status-success)] font-mono-tech text-xs animate-in fade-in">
-                <span className="w-2 h-2 rounded-full bg-[var(--status-success)] animate-ping" />
+                <span className="w-2 h-2 rounded-full bg-[var(--status-success)]" aria-hidden="true" />
                 <span>Diagnostics Probe: {probeLatency} ms roundtrip</span>
               </div>
             )}
@@ -371,7 +371,7 @@ export default function ArchitecturePage() {
                 </p>
               </div>
               <span className="text-[10px] font-mono-tech px-2.5 py-1 rounded-full bg-[var(--status-success-soft)] text-[var(--status-success)] border border-[var(--status-success)]/30 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] animate-pulse" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)]" aria-hidden="true" />
                 Pipeline Active
               </span>
             </div>

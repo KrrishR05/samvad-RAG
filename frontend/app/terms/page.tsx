@@ -94,7 +94,7 @@ export default function TermsPage() {
             </Link>
             <Link
               href="/"
-              className="px-3 py-1.5 rounded-lg font-semibold bg-[var(--accent)] text-[#0C1412] hover:bg-[var(--accent-hover)] transition-colors"
+              className="px-3 py-1.5 rounded-lg font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
             >
               Back to Workspace
             </Link>

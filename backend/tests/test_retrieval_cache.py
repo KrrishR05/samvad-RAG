@@ -26,7 +26,6 @@ def test_cache_miss_and_hit():
     assert cache.stats["hits"] == 0
     assert cache.stats["misses"] == 1
 
-    # Set cache
     cache.set(query="chandrayaan 3", language="en", strategy="hybrid", top_k=5, results=chunks)
     assert cache.stats["size"] == 1
 

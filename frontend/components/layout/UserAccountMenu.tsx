@@ -155,8 +155,18 @@ export function UserAccountMenu() {
 
       {/* Main Account Trigger Row (ChatGPT Style) */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={menuOpen}
+        aria-haspopup="menu"
         onClick={() => setMenuOpen(!menuOpen)}
-        className="w-full flex items-center justify-between p-2 rounded-xl hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-all cursor-pointer group select-none"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setMenuOpen(!menuOpen);
+          }
+        }}
+        className="w-full flex items-center justify-between p-2 rounded-xl hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-all cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         title="Open user account menu"
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">

@@ -188,11 +188,12 @@ class DatabaseManager:
                     raise psycopg2.OperationalError("Closed connection")
                 with conn.cursor() as probe_cur:
                     probe_cur.execute("SELECT 1;")
-            except Exception:
+            except Exception as exc:
+                logger.debug("PostgreSQL pool probe failed, recycling connection: %s", exc)
                 try:
                     self._pg_pool.putconn(conn, close=True)
-                except Exception:
-                    pass
+                except Exception as close_exc:
+                    logger.debug("Failed closing stale PostgreSQL connection: %s", close_exc)
                 conn = self._pg_pool.getconn()
 
             wrapper = DBConnectionWrapper(conn, is_postgres=True)
@@ -204,8 +205,8 @@ class DatabaseManager:
                 if getattr(conn, "closed", 0) == 0:
                     try:
                         wrapper.rollback()
-                    except Exception:
-                        pass
+                    except Exception as rb_exc:
+                        logger.debug("PostgreSQL rollback failed during error handling: %s", rb_exc)
                 raise
             finally:
                 try:
@@ -213,8 +214,8 @@ class DatabaseManager:
                         self._pg_pool.putconn(conn, close=True)
                     else:
                         self._pg_pool.putconn(conn)
-                except Exception:
-                    pass
+                except Exception as put_exc:
+                    logger.debug("Failed returning PostgreSQL connection to pool: %s", put_exc)
         else:
             conn = sqlite3.connect(str(self.sqlite_db_path), timeout=30.0)
             conn.row_factory = sqlite3.Row

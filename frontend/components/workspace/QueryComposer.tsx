@@ -211,7 +211,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
                   onClick={() => setStrategyOverride(s.value)}
                   className={`px-2 py-0.5 rounded text-[11px] font-mono-tech transition-colors cursor-pointer ${
                     strategy === s.value
-                      ? "bg-[var(--accent)] text-[#0C1412] font-semibold shadow-xs"
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)] font-semibold shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -308,7 +308,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
               className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
                 !query.trim() || disabled || isRecording
                   ? "bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-subtle)] opacity-55 cursor-not-allowed"
-                  : "bg-[var(--accent)] text-[#0C1412] hover:bg-[var(--accent-hover)] shadow-[0_0_16px_rgba(167,139,250,0.3)]"
+                  : "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] shadow-[0_0_16px_rgba(167,139,250,0.3)]"
               }`}
             >
               <SendIcon className="w-4 h-4" />

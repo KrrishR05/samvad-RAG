@@ -271,6 +271,7 @@ class DocumentStore:
                 params.append(user_id)
 
             where_str = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            # fixmyslop-ignore[sec/sql-injection]: clauses contain only static column literals with ? placeholders
             sql = f"SELECT * FROM chunks {where_str} ORDER BY parent_document_id, chunk_index"
             rows = conn.execute(sql, tuple(params)).fetchall()
 

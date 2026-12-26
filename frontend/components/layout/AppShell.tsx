@@ -254,7 +254,7 @@ export function AppShell({
         <button
           type="button"
           onClick={handleNewChat}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[#0C1412] hover:bg-[var(--accent-hover)] transition-all cursor-pointer shadow-xs active:scale-[0.99]"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-all cursor-pointer shadow-xs active:scale-[0.99]"
         >
           <PlusIcon className="w-3.5 h-3.5" />
           <span>New Research Session</span>
@@ -655,8 +655,17 @@ export function AppShell({
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div className="w-[270px] h-full shadow-2xl">{renderSidebarBody()}</div>
           <div
+            role="button"
+            tabIndex={0}
+            aria-label="Close navigation menu"
             className="flex-1 bg-black/50"
             onClick={() => setMobileOpen(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+                e.preventDefault();
+                setMobileOpen(false);
+              }
+            }}
           />
         </div>
       )}

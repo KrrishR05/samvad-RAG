@@ -33,7 +33,6 @@ async def main():
     dataset = load_eval_dataset(dataset_path, verify_checksum=True)
     print(f"   Loaded {len(dataset.documents)} documents, {len(dataset.queries)} queries, {len(dataset.judgments)} judgments across languages: {dataset.provenance.languages}")
 
-    # Convert EvalDocuments into DocumentChunks
     chunks: list[DocumentChunk] = []
     for d in dataset.documents:
         chunks.append(
@@ -116,8 +115,6 @@ async def main():
         raw_res = await hybrid.retrieve(noisy_text, top_k=3)
         clean_res = await hybrid.retrieve(cleaned_text, top_k=3)
 
-        # Check target doc in top 3
-        # find matching judgment
         target_doc = next(j.doc_id for j in dataset.judgments if j.query_id == qid)
         if any(r.chunk_id == target_doc for r in raw_res):
             raw_hits += 1

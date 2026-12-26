@@ -280,7 +280,7 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] hover:bg-[var(--accent)] hover:text-white transition-all cursor-pointer shadow-xs disabled:opacity-50"
             title="Index a sample scientific dossier to test retrieval immediately"
           >
-            <span>✦ Load Sample Dossier</span>
+            <span>Load Sample Dossier</span>
           </button>
           <button
             type="button"
@@ -326,6 +326,9 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
           <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-4 shadow-sm">
             {/* Dropzone */}
             <div
+              role="button"
+              tabIndex={0}
+              aria-label="Upload research documents"
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -337,7 +340,13 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
                 handleFiles(e.dataTransfer.files);
               }}
               onClick={() => !uploading && fileInputRef.current?.click()}
-              className={`rounded-xl border-2 border-dashed p-8 text-center transition-all cursor-pointer group ${
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && !uploading) {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              className={`rounded-xl border-2 border-dashed p-8 text-center transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 dragging
                   ? "border-[var(--accent)] bg-[var(--accent-soft)] scale-[1.005]"
                   : "border-[var(--border-strong)] hover:border-[var(--accent-border)] bg-[var(--bg-surface)]/30 hover:bg-[var(--bg-surface)]/60"

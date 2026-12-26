@@ -22,8 +22,11 @@ from typing import Any, Generator, Optional, Union
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+from app.core.logging import get_logger
 from app.db.connection import DBConnectionWrapper, DatabaseManager, get_db
 from app.db.schema import init_database_tables
+
+logger = get_logger("core.auth_store")
 
 
 class UserRecord(BaseModel):
@@ -436,8 +439,8 @@ class AuthStore:
             ):
                 try:
                     conn.execute(stmt, (user_id,))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Account deletion cleanup failed for '%s': %s", stmt, exc)
             cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             conn.commit()
             return cursor.rowcount > 0

@@ -202,7 +202,7 @@ def migrate_sqlite_to_postgres(
     sqlite_conn.close()
     pg_db.close()
 
-    logger.info("✅ Migration completed successfully! Summary: %s", stats)
+    logger.info("Migration completed successfully. Summary: %s", stats)
     return stats
 
 

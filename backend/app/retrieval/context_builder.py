@@ -92,7 +92,6 @@ class ContextCompressor:
         top_selected.sort(key=lambda item: item[0])
         compressed_text = " ".join(item[2] for item in top_selected)
 
-        # Update metadata
         meta = chunk.metadata.model_copy() if chunk.metadata else None
         if meta and meta.extra is not None:
             meta.extra["compressed"] = True

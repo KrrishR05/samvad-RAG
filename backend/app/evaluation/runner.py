@@ -84,7 +84,7 @@ def _get_git_sha() -> Optional[str]:
             timeout=3,
         ).strip()
         return out or None
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return None
 
 

@@ -12,10 +12,13 @@ from pydantic import BaseModel, Field
 from app.api.usage_limiter import extract_byok_overrides
 from app.core.config import get_settings
 from app.core.errors import InputValidationError, PayloadTooLargeError, RateLimitError
+from app.core.logging import get_logger
 from app.generation.generator import create_generator_from_override
 from app.ingestion.store import DocumentRecord, DocumentStatus
 from app.pipeline.runtime import get_runtime
 from app.schemas.pipeline import ChunkStrategy
+
+logger = get_logger("api.documents")
 
 router = APIRouter(prefix="/api/v1", tags=["documents"])
 
@@ -33,8 +36,8 @@ def get_request_user_id(
             user = store.get_user_from_token(token)
             if user:
                 return user.id
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to resolve user from Bearer token: %s", exc)
     if x_user_id and x_user_id.strip():
         candidate = x_user_id.strip()
         if get_settings().environment.value != "production" or candidate.startswith("guest_"):

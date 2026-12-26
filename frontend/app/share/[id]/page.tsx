@@ -46,7 +46,7 @@ export default function SharedSessionPage() {
 
         <Link
           href="/"
-          className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--accent)] text-[#0C1412] hover:bg-[var(--accent-hover)] transition-colors shadow-xs"
+          className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors shadow-xs"
         >
           Open SAMVAD &rarr;
         </Link>

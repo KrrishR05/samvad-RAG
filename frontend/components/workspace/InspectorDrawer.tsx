@@ -162,11 +162,19 @@ export function InspectorDrawer({
                 return (
                   <div
                     key={src.source_id}
+                    role="button"
+                    tabIndex={0}
                     ref={(el) => {
                       sourceRefs.current[idx] = el;
                     }}
                     onClick={() => onSelectSourceIndex(idx)}
-                    className={`rounded-lg border p-3.5 space-y-2.5 transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectSourceIndex(idx);
+                      }
+                    }}
+                    className={`rounded-lg border p-3.5 space-y-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       isSelected
                         ? "border-[var(--accent)] bg-[var(--accent-soft)]/50"
                         : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 hover:border-[var(--border-default)]"

@@ -69,7 +69,6 @@ async def main():
     dataset = load_eval_dataset(dataset_path, verify_checksum=True)
     print(f"   Loaded {len(dataset.documents)} documents, {len(dataset.queries)} queries, {len(dataset.judgments)} judgments.")
 
-    # Convert EvalDocuments into DocumentChunks
     chunks: list[DocumentChunk] = []
     for d in dataset.documents:
         chunks.append(

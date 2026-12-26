@@ -133,7 +133,9 @@ export function KnowledgeBaseProvider({
               getPipelineCacheKey(currentUserId),
               JSON.stringify(pipeRes.value)
             );
-          } catch {}
+          } catch {
+            // Ignore localStorage quota or private-mode write errors
+          }
         }
       } catch (err) {
         setError(

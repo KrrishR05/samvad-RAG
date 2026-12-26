@@ -4,12 +4,6 @@ import { SamvadLogo, SamvadWordmark } from "@/components/ui/Icons";
 export default function NotFound() {
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center px-6 py-16 text-center relative overflow-hidden">
-      {/* Subtle Ambient Glow */}
-      <div
-        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[300px] rounded-full opacity-20 blur-3xl"
-        style={{ background: "radial-gradient(circle, var(--accent) 0%, transparent 70%)" }}
-      />
-
       <div className="relative z-10 max-w-md w-full space-y-6">
         <div className="flex flex-col items-center gap-3">
           <SamvadLogo className="w-12 h-12" />
@@ -31,7 +25,7 @@ export default function NotFound() {
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
           <Link
             href="/"
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[#0C1412] hover:bg-[var(--accent-hover)] transition-colors shadow-sm"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors shadow-sm"
           >
             Back to Workspace &rarr;
           </Link>
