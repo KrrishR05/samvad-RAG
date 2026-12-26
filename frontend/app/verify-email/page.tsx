@@ -27,11 +27,13 @@ function VerifyEmailContent() {
   const token = params.get("token") || "";
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("Verifying your email address...");
+  const displayStatus = token ? status : "error";
+  const displayMessage = token
+    ? message
+    : "Missing verification token. Please click the full link from your email.";
 
   useEffect(() => {
     if (!token) {
-      setStatus("error");
-      setMessage("Missing verification token. Please click the full link from your email.");
       return;
     }
 
@@ -68,19 +70,19 @@ function VerifyEmailContent() {
           <SamvadWordmark className="h-[15px] w-auto" />
         </div>
 
-        {status === "loading" && (
+        {displayStatus === "loading" && (
           <div className="space-y-3 py-2">
             <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin mx-auto" />
-            <p className="text-sm text-[var(--text-secondary)]">{message}</p>
+            <p className="text-sm text-[var(--text-secondary)]">{displayMessage}</p>
           </div>
         )}
 
-        {status === "success" && (
+        {displayStatus === "success" && (
           <div className="space-y-3">
             <h1 className="font-display font-bold text-xl text-[var(--status-success)]">
               Email Verified
             </h1>
-            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{message}</p>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{displayMessage}</p>
             <div className="pt-2">
               <Link
                 href="/"
@@ -92,12 +94,12 @@ function VerifyEmailContent() {
           </div>
         )}
 
-        {status === "error" && (
+        {displayStatus === "error" && (
           <div className="space-y-3">
             <h1 className="font-display font-bold text-xl text-[var(--status-error)]">
               Verification Failed
             </h1>
-            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{message}</p>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{displayMessage}</p>
             <div className="pt-2">
               <Link
                 href="/"
