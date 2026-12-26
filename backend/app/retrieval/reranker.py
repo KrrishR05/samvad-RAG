@@ -103,7 +103,7 @@ class LexicalAlignmentReranker:
 
 
 class CrossEncoderReranker(LexicalAlignmentReranker):
-    """Cross-encoder reranker conforming to the canonical Reranker protocol."""
+    """Backward-compatible alias for LexicalAlignmentReranker (does not run a neural cross-encoder model)."""
     pass
 
 

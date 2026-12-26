@@ -77,7 +77,7 @@
 **Objective:** Improve retrieval quality via controlled, measured experiments over Phase 2 baselines.
 
 ### Milestones
-- **M3.1 Cross-Encoder Reranking (`Implemented & Tested`):** Pluggable `Reranker` implementation (`LexicalAlignmentReranker`, `GeminiReranker`, `CrossEncoderReranker`) in `backend/app/retrieval/reranker.py`.
+- **M3.1 Two-Stage Reranking (`Implemented & Tested`):** Pluggable `Reranker` implementation in `backend/app/retrieval/reranker.py` — defaults to deterministic `LexicalAlignmentReranker` (`CrossEncoderReranker` is a backward-compatible alias subclass, not a neural cross-encoder), with optional LLM-based `GeminiReranker` when `RERANKER_PROVIDER=gemini`.
 - **M3.2 Query Processing & Language ID (`Implemented & Tested`):** Deterministic Indic language identification (Devanagari, Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia, Latin), query intent classification, and keyword extraction in `backend/app/retrieval/query_analyzer.py`.
 - **M3.3 Context Optimization & Parent-Child Retrieval (`Implemented & Tested`):** Token Jaccard deduplication and token-budget context packing in `backend/app/retrieval/context_builder.py`.
 

@@ -1,28 +1,37 @@
 # SAMVAD-RAG — Known Limitations & Technical Risks
 
-> Updated continuously to reflect **actual** system constraints, environment caveats, and unimplemented areas.
+> Updated to reflect **actual** implemented behavior, architectural trade-offs, and areas that still require larger-scale validation.
 
 ---
 
-## 1. Current Implementation Limitations (As of Phase 2)
-- **LLM Requires External Provider or Local Ollama:** `POST /api/v1/query` runs live retrieval and returns retrieved `sources` and stage timings, but returns `status: "not_implemented"` with setup instructions whenever no LLM credentials (`LLM_PROVIDER`, `LLM_MODEL`, and `LLM_API_KEY` where applicable) are configured in `backend/.env`.
-- **Voice STT, Reranking & NLI Guardrails Planned for Phases 3–4:** `POST /api/v1/voice/query` still returns `status: "not_implemented"` (`SarvamSpeechProvider` / `ElevenLabsSpeechProvider` pending Phase 4). `CrossEncoderReranker` and `RelevanceGuard` / `ConfidenceGuard` / `GroundingGuard` NLI verification remain unimplemented until Phase 3 (`grounded: true` in Phase 2 indicates inline `[n]` citation linkage, not claim-level NLI verification).
-- **Default Dense Baseline Uses TF-IDF + SVD (`LocalTfidfSVDProvider`):** Without an external/Ollama neural embedding server (`EMBEDDING_PROVIDER=openai_compatible`), dense retrieval uses deterministic character n-gram TF-IDF + TruncatedSVD rather than cross-lingual semantic transformers; cross-script semantic similarity requires neural embeddings in Phase 3+.
-- **Ephemeral In-Memory Metrics:** `MetricsStore` (`backend/app/analytics/metrics.py`) stores up to 10,000 latency records in RAM. Data is lost on restart and is not shared across multi-worker uvicorn processes.
-- **No Authentication or Rate Limiting:** API endpoints currently have no authentication or per-client rate limiting. Do **not** expose to untrusted networks with paid API keys configured.
-- **Only Synthetic Smoke Evaluation Executed Locally:** Retrieval comparisons (`synthetic_smoke_v1` in `backend/benchmarks/datasets/`) verify pipeline wiring only; large external multilingual benchmarks (`AI4Bharat MSMARCO-XI`) remain pending download & validation.
+## 1. Current Technical Limitations
+
+- **Dense Retrieval Runs In-Memory with NumPy (Not `pgvector` SQL Queries Yet):**  
+  `backend/app/db/schema.py` verifies and enables the `pgvector` PostgreSQL extension when permitted, but documents/chunks are not yet stored in `vector(N)` columns or queried with `pgvector` operators. Dense similarity runs in memory using L2-normalized NumPy cosine similarity (`backend/app/retrieval/dense.py`).
+- **Default Embeddings Use Local TF-IDF + SVD (`LocalTfidfSVDProvider`):**  
+  Without an external or local neural embedding server (`EMBEDDING_PROVIDER=openai_compatible`), dense retrieval uses deterministic character n-gram TF-IDF + TruncatedSVD (128d) rather than cross-lingual transformer embeddings. Cross-script semantic accuracy requires neural embeddings.
+- **Default Reranking Is Lexical, Not a Neural Cross-Encoder:**  
+  `LexicalAlignmentReranker` scores candidates using term coverage, bigram proximity, early-position bonus, and length normalization (`CrossEncoderReranker` is a backward-compatible alias subclass). Model-based reranking is available via `GeminiReranker` when `RERANKER_PROVIDER=gemini` and an API key is configured.
+- **Post-Generation Grounding Check Flags Rather Than Blocks:**  
+  Pre-generation guards (`RelevanceGuard`, `ConfidenceGuard`) fail closed and return `status: "abstained"` when retrieved evidence is weak. Post-generation `GroundingGuard` evaluates the generated answer and marks `grounded: false` on failure, but the main `/api/v1/query` path still returns the answer (`status: "completed"`) rather than withholding it.
+- **RLS Enabled Without `CREATE POLICY` Definitions in Code:**  
+  `backend/app/db/schema.py` runs `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` on PostgreSQL tables, which blocks direct Supabase PostgREST `anon`/`authenticated` access by default. However, no `CREATE POLICY` SQL statements are defined in the repository — actual per-user isolation is enforced by **application-level `user_id` scoping** in the FastAPI backend.
+- **Synthetic-Only Benchmark Suite So Far:**  
+  Reports in `backend/benchmarks/results/` were produced on `synthetic_smoke_v1.json` (10 documents, 7 queries across `en`/`hi`/`bn`, 7 judgments). Perfect `1.0000` retrieval scores verify end-to-end wiring only, **not** real-world retrieval accuracy. Larger benchmarks with hard negatives and unanswerable queries (e.g., MSMARCO-XI) remain pending.
+- **Voice Language Coverage:**  
+  While `query_analyzer.py` detects Unicode ranges for 10 scripts, the current workspace UI exposes 6 voice/query languages (`en`, `hi`, `bn`, `ta`, `te`, `mr`) plus auto-detection. Low-resource and code-switched Indic accuracy has not been formally benchmarked with WER/CER suites.
+- **Process-Local State for Rate Limits, Metrics & Cache:**  
+  `UsageLimiter`, `RateLimiterMiddleware`, `RetrievalCache`, `MetricsStore`, and `SignupSpikeGuard` run in RAM per worker process. Scaling to multiple backend workers or replicas will require shared storage (e.g., Redis) for consistent limits and metrics.
+- **Local Workspace Chat History Stored in Browser `localStorage`:**  
+  User sessions and messages are isolated per `user.id` in the browser (`samvad_sessions_v1:<user_id>`), so clearing browser data removes local chat history unless explicitly shared via `/share/[id]`.
 
 ---
 
-## 2. Environment & Tooling Constraints Observed on Host
-- **Host Python Versions:** Host has Python `3.14.6` (with `backend/.venv` initialized for Phase 0/1) and Python `3.10.11`. Note that Python `3.14` may lack pre-built binary wheels for ML packages (`faiss-cpu`, `torch`, `sentence-transformers`)—**Python 3.11 or 3.12** is recommended for Phases 2–5. Running `pytest-asyncio` tests on Windows requires loopback socket support (blocked inside strict sandbox isolation).
-- **Host Node.js & Next.js Turbopack on Node 26:** Node.js `v26.13.1` / npm `11.20.0` are installed at `D:\`. On this host, Next.js `16.3.1` default Turbopack panics when spawning the PostCSS CSS worker (`TurbopackInternalError: node process exited before we could connect`), while `next build --webpack` and `tsc --noEmit` succeed cleanly. CI uses Node 20 LTS.
-- **Docker Unavailable Locally:** `docker` is not installed/on PATH on the current host, so `docker-compose.yml`, `backend/Dockerfile`, and `frontend/Dockerfile` remain unbuilt locally.
+## 2. Deployment & External Dependency Notes
 
----
-
-## 3. Research & External Dependency Risks
-- **MSMARCO-XI Dataset Verification Needed:** AI4Bharat MSMARCO-XI schema, language splits, licensing, and HuggingFace availability have not yet been verified programmatically.
-- **Konkani & Low-Resource Indic Coverage:** Pre-trained multilingual embedding models and STT providers often have uneven quality for Konkani (especially Devanagari vs Roman script) and code-switched queries. Language-specific evaluation sets are required before making coverage claims.
-- **Paid External APIs:** Sarvam AI, ElevenLabs, OpenAI, and Gemini require API keys and incur usage costs. Development and CI must rely on mocked providers and local open-source baselines unless explicitly authorized.
-
+- **Google OAuth & SMTP Require Post-Deployment Credentials:**  
+  Real Google account sign-in activates when `GOOGLE_CLIENT_ID` (backend) and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend) are configured; otherwise local development uses `/auth/google-chooser` (strictly blocked in `ENVIRONMENT=production`). Email verification and waitlist emails require `SMTP_*` credentials.
+- **Third-Party API Costs & Quotas:**  
+  Gemini, OpenAI, Groq, OpenRouter, and Sarvam AI carry external rate limits and billing. Free-tier usage limits (`ENABLE_USAGE_LIMITS`) default to `false` for local testing and should be enabled before public launch.
+- **Environment Constraints:**  
+  Python `3.11` or `3.12` is recommended for broadest ML wheel support (host testing also runs on Python `3.14`). Dockerfiles and `docker-compose.yml` exist for deployment; CI runs on Ubuntu + Node 20 LTS.
