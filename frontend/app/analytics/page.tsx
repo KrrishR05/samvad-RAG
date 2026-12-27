@@ -95,10 +95,10 @@ export default function AnalyticsPage() {
   }, []);
 
   useEffect(() => {
-    setSummary(null);
-    setLatency(null);
-    setRecords([]);
     const id = window.setTimeout(() => {
+      setSummary(null);
+      setLatency(null);
+      setRecords([]);
       void loadAnalytics();
     }, 0);
     return () => window.clearTimeout(id);
