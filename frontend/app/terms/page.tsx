@@ -85,7 +85,19 @@ export default function TermsPage() {
             <SamvadLogo className="w-7 h-7 shrink-0" />
             <SamvadWordmark className="h-[14px] w-auto" />
           </Link>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-3 sm:gap-4 text-xs">
+            <Link
+              href="/faq"
+              className="hidden sm:inline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+            >
+              FAQ
+            </Link>
+            <Link
+              href="/contact"
+              className="hidden sm:inline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+            >
+              Contact
+            </Link>
             <Link
               href="/privacy"
               className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
@@ -138,8 +150,14 @@ export default function TermsPage() {
         </div>
 
         <footer className="pt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)] border-t border-[var(--border-subtle)]">
-          <span>&copy; {new Date().getFullYear()} SAMVAD | संवाद</span>
-          <div className="flex items-center gap-4">
+          <span className="text-[var(--accent)] font-medium">&copy; {new Date().getFullYear()} SAMVAD | संवाद</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/faq" className="hover:text-[var(--text-primary)] underline underline-offset-4">
+              FAQ
+            </Link>
+            <Link href="/contact" className="hover:text-[var(--text-primary)] underline underline-offset-4">
+              Contact
+            </Link>
             <Link href="/privacy" className="hover:text-[var(--text-primary)] underline underline-offset-4">
               Privacy Policy
             </Link>

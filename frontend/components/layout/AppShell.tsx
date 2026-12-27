@@ -621,8 +621,22 @@ export function AppShell({
         {/* User Account Menu with popover + small theme toggle */}
         <UserAccountMenu />
 
-        {/* Subtle Legal Links */}
-        <div className="flex items-center justify-center gap-2.5 pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
+        {/* Subtle Footer Links */}
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-1 text-[10px] font-mono-tech text-[var(--text-muted)]">
+          <Link
+            href="/faq"
+            className="hover:text-[var(--text-primary)] transition-colors"
+          >
+            FAQ
+          </Link>
+          <span className="opacity-50">&middot;</span>
+          <Link
+            href="/contact"
+            className="hover:text-[var(--text-primary)] transition-colors"
+          >
+            Contact
+          </Link>
+          <span className="opacity-50">&middot;</span>
           <Link
             href="/privacy"
             className="hover:text-[var(--text-primary)] transition-colors"
