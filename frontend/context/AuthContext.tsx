@@ -46,7 +46,7 @@ interface AuthContextType {
   applySession: (token: string, user: User) => void;
   logout: () => void;
   updateProfile: (data: ProfileUpdatePayload) => Promise<void>;
-  setPassword: (payload: { current_password?: string; new_password: string }) => Promise<void>;
+  setPassword: (payload: { current_password?: string; new_password: string; confirm_password?: string }) => Promise<void>;
   deleteAccount: (payload: { password?: string; confirm_text?: string }) => Promise<void>;
 }
 
@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const setPassword = async (payload: { current_password?: string; new_password: string }) => {
+  const setPassword = async (payload: { current_password?: string; new_password: string; confirm_password?: string }) => {
     if (!token) {
       throw new Error("Please sign in again before changing your password.");
     }

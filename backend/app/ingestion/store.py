@@ -33,7 +33,7 @@ class DocumentStatus(str, Enum):
 
 class DocumentRecord(BaseModel):
     doc_id: str
-    user_id: str = "usr_krrish_default"
+    user_id: str = "usr_samvad_default"
     filename: str
     content_hash: str
     media_type: str
@@ -80,8 +80,8 @@ class DocumentStore:
         uid = (
             row.get("user_id")
             if isinstance(row, dict)
-            else (getattr(row, "user_id", None) or "usr_krrish_default")
-        ) or "usr_krrish_default"
+            else (getattr(row, "user_id", None) or "usr_samvad_default")
+        ) or "usr_samvad_default"
         return DocumentRecord(
             doc_id=row["doc_id"],
             user_id=uid,
@@ -138,7 +138,7 @@ class DocumentStore:
         language: Optional[str] = None,
         metadata: Optional[dict[str, Any]] = None,
         doc_id: Optional[str] = None,
-        user_id: str = "usr_krrish_default",
+        user_id: str = "usr_samvad_default",
     ) -> tuple[DocumentRecord, bool]:
         """
         Register a document if its content_hash is new for this user.
@@ -190,7 +190,7 @@ class DocumentStore:
         uid = user_id
         if not uid:
             doc = self.get_document(doc_id)
-            uid = doc.user_id if doc else "usr_krrish_default"
+            uid = doc.user_id if doc else "usr_samvad_default"
 
         with self._connect() as conn:
             conn.execute("DELETE FROM chunks WHERE parent_document_id = ?", (doc_id,))

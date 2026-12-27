@@ -17,13 +17,21 @@ async function authFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new ApiClientError(
+      "Cannot reach the SAMVAD backend server. It may be restarting or offline — please wait a few seconds and try again.",
+      0
+    );
+  }
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -93,9 +101,22 @@ export async function logoutUser(token: string): Promise<void> {
   }
 }
 
+export async function verifyCurrentPassword(
+  token: string,
+  current_password: string
+): Promise<{ status: string; message: string }> {
+  return authFetch<{ status: string; message: string }>("/api/v1/auth/verify-password", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ current_password }),
+  });
+}
+
 export async function setUserPassword(
   token: string,
-  payload: { current_password?: string; new_password: string }
+  payload: { current_password?: string; new_password: string; confirm_password?: string }
 ): Promise<User> {
   const res = await authFetch<UserResponse>("/api/v1/auth/password", {
     method: "POST",

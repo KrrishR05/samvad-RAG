@@ -28,6 +28,8 @@ from fastapi.responses import HTMLResponse
 from app.core.auth_store import AuthStore, UserRecord, get_auth_store
 from app.core.config import get_settings
 from app.core.mailer import (
+    send_account_deleted_email,
+    send_password_changed_email,
     send_password_reset_email,
     send_verification_email,
     send_waitlist_confirmation_email,
@@ -49,6 +51,7 @@ from app.schemas.auth import (
     StatusMessageResponse,
     UserDTO,
     UserResponse,
+    VerifyPasswordRequest,
     WaitlistRequest,
     WaitlistResponse,
     WaitlistStatusResponse,
@@ -238,6 +241,7 @@ async def forgot_password(
 )
 async def reset_password(
     payload: ResetPasswordRequest,
+    background_tasks: BackgroundTasks,
     store: AuthStore = Depends(get_auth_store),
 ) -> StatusMessageResponse:
     settings = get_settings()
@@ -261,6 +265,12 @@ async def reset_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired password reset link. Please request a new one.",
         )
+    background_tasks.add_task(
+        send_password_changed_email,
+        to_email=updated.email,
+        name=updated.name,
+        via_reset=True,
+    )
     return StatusMessageResponse(message="Password updated successfully. You can now sign in with your new password.")
 
 
@@ -423,6 +433,48 @@ async def logout(
     return StatusMessageResponse(message="Logged out successfully.")
 
 
+_PW_VERIFY_BUCKET: dict[str, list[float]] = defaultdict(list)
+_PW_VERIFY_MAX_PER_10MIN = 10
+
+
+@router.post(
+    "/verify-password",
+    response_model=StatusMessageResponse,
+    summary="Verify the authenticated user's current password before allowing a password change",
+)
+async def verify_current_password(
+    payload: VerifyPasswordRequest,
+    user: UserRecord = Depends(get_current_user),
+    store: AuthStore = Depends(get_auth_store),
+) -> StatusMessageResponse:
+    now = time.time()
+    cutoff = now - 600.0
+    history = [ts for ts in _PW_VERIFY_BUCKET[user.id] if ts > cutoff]
+    if len(history) >= _PW_VERIFY_MAX_PER_10MIN:
+        _PW_VERIFY_BUCKET[user.id] = history
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many password verification attempts. Please wait a few minutes and try again.",
+        )
+
+    if not store.user_has_password(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No password is set for this account yet.",
+        )
+
+    if not store.verify_user_password(user.id, payload.current_password):
+        history.append(now)
+        _PW_VERIFY_BUCKET[user.id] = history
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Current password is incorrect. Please try again.",
+        )
+
+    _PW_VERIFY_BUCKET.pop(user.id, None)
+    return StatusMessageResponse(message="Current password verified.")
+
+
 @router.post(
     "/password",
     response_model=UserResponse,
@@ -430,7 +482,9 @@ async def logout(
 )
 async def set_or_change_password(
     payload: SetPasswordRequest,
+    background_tasks: BackgroundTasks,
     user: UserRecord = Depends(get_current_user),
+    token: str = Depends(_extract_bearer_token),
     store: AuthStore = Depends(get_auth_store),
 ) -> UserResponse:
     settings = get_settings()
@@ -438,6 +492,12 @@ async def set_or_change_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Password must be at least {settings.min_password_length} characters long.",
+        )
+
+    if payload.confirm_password is not None and payload.confirm_password != payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password and confirm password do not match.",
         )
 
     if store.user_has_password(user.id):
@@ -451,6 +511,11 @@ async def set_or_change_password(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Current password is incorrect.",
             )
+        if payload.new_password == payload.current_password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be different from your current password.",
+            )
 
     if settings.check_leaked_passwords:
         is_bad, reason = is_password_leaked_or_weak(payload.new_password)
@@ -460,9 +525,19 @@ async def set_or_change_password(
                 detail=reason,
             )
 
-    updated = store.set_user_password(user.id, payload.new_password)
+    updated = store.set_user_password(
+        user.id,
+        payload.new_password,
+        keep_session_token=token,
+    )
     if not updated:
         raise HTTPException(status_code=404, detail="User not found.")
+    background_tasks.add_task(
+        send_password_changed_email,
+        to_email=updated.email,
+        name=updated.name,
+        via_reset=False,
+    )
     return UserResponse(user=_to_user_dto(updated))
 
 
@@ -473,6 +548,7 @@ async def set_or_change_password(
 )
 async def delete_account(
     payload: DeleteAccountRequest,
+    background_tasks: BackgroundTasks,
     user: UserRecord = Depends(get_current_user),
     store: AuthStore = Depends(get_auth_store),
 ) -> StatusMessageResponse:
@@ -493,9 +569,16 @@ async def delete_account(
             detail="Incorrect password. Your account was not deleted.",
         )
 
+    deleted_email = user.email
+    deleted_name = user.name
     deleted = store.delete_user_account(user.id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    background_tasks.add_task(
+        send_account_deleted_email,
+        to_email=deleted_email,
+        name=deleted_name,
+    )
     return StatusMessageResponse(message="Your account and associated data have been permanently deleted.")
 
 

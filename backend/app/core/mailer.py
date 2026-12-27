@@ -484,3 +484,140 @@ The SAMVAD Team
     msg.attach(MIMEText(html_content, "html", "utf-8"))
     return _send_smtp_message(msg, to_email, "welcome")
 
+
+def send_password_changed_email(
+    to_email: str,
+    name: Optional[str] = None,
+    *,
+    via_reset: bool = False,
+) -> bool:
+    """Send a security notification email confirming that an account password was updated."""
+    from datetime import datetime, timedelta, timezone
+
+    settings = get_settings()
+    recipient_name = name.strip() if name and name.strip() else "Researcher"
+    site_url = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    ist = timezone(timedelta(hours=5, minutes=30))
+    changed_at = datetime.now(ist).strftime("%B %d, %Y at %I:%M %p IST")
+    action_label = "reset" if via_reset else "changed"
+    subject = "Security alert: Your SAMVAD password was changed"
+
+    text_content = f"""Hello {recipient_name},
+
+This is a confirmation that the password for your SAMVAD account ({to_email}) was {action_label} on {changed_at}.
+
+For your security, other active sessions have been signed out.
+
+If you made this change, no further action is needed.
+
+If you did NOT make this change, please contact us immediately at samvad.support@gmail.com or reset your password right away from the sign-in screen:
+{site_url}
+
+— SAMVAD | संवाद
+{settings.company_mailing_address}
+"""
+    html_content = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>{subject}</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#0c1412;color:#f2f9f7;margin:0;padding:32px 16px;">
+  <div style="max-width:540px;margin:0 auto;background-color:#101c19;border:1px solid #214139;border-radius:16px;overflow:hidden;">
+    <div style="background:#152723;padding:26px 24px;border-bottom:1px solid #214139;text-align:center;">
+      <div style="font-size:11px;font-family:monospace;letter-spacing:2px;color:#a78bfa;text-transform:uppercase;margin-bottom:8px;">Security Notice</div>
+      <h1 style="margin:0;font-size:22px;font-weight:700;color:#ffffff;">Password {action_label.capitalize()}</h1>
+    </div>
+    <div style="padding:28px 24px;font-size:14px;line-height:1.65;color:#cbd5d1;">
+      <p style="margin-top:0;">Hello <strong style="color:#f2f9f7;">{recipient_name}</strong>,</p>
+      <p>The password for your SAMVAD account (<strong style="color:#f2f9f7;">{to_email}</strong>) was successfully <strong style="color:#34d399;">{action_label}</strong> on <strong style="color:#f2f9f7;">{changed_at}</strong>.</p>
+      <div style="background-color:#152723;border:1px solid #234e42;border-radius:12px;padding:14px 16px;margin:20px 0;font-size:13px;color:#a0bfb7;">
+        For your security, other active sessions have been signed out automatically. Your updated password is also now required for permanent account deletion.
+      </div>
+      <p style="font-size:13px;color:#a0bfb7;">If you made this change, you can safely ignore this email.</p>
+      <p style="font-size:13px;color:#fca5a5;">Didn&apos;t make this change? Reset your password immediately or email <a href="mailto:samvad.support@gmail.com" style="color:#a78bfa;">samvad.support@gmail.com</a>.</p>
+      <p style="text-align:center;margin:24px 0 8px;">
+        <a href="{site_url}/settings?tab=account" style="display:inline-block;padding:11px 24px;background-color:#a78bfa;color:#0c1412;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Review Account Settings</a>
+      </p>
+    </div>
+    <div style="padding:18px 24px;background-color:#0c1412;border-top:1px solid #19312b;text-align:center;font-size:11px;color:#64857d;line-height:1.6;">
+      SAMVAD | संवाद &middot; {settings.company_mailing_address}<br>
+      samvad.support@gmail.com
+    </div>
+  </div>
+</body>
+</html>"""
+
+    msg = _build_mime_message(subject, to_email)
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    return _send_smtp_message(msg, to_email, "password-changed")
+
+
+def send_account_deleted_email(
+    to_email: str,
+    name: Optional[str] = None,
+) -> bool:
+    """Send a confirmation email after a user permanently deletes their SAMVAD account."""
+    from datetime import datetime, timedelta, timezone
+
+    settings = get_settings()
+    recipient_name = name.strip() if name and name.strip() else "Researcher"
+    site_url = (settings.public_site_url or "http://localhost:3000").rstrip("/")
+    ist = timezone(timedelta(hours=5, minutes=30))
+    deleted_at = datetime.now(ist).strftime("%B %d, %Y at %I:%M %p IST")
+    subject = "Your SAMVAD account has been permanently deleted"
+
+    text_content = f"""Hello {recipient_name},
+
+This email confirms that your SAMVAD account ({to_email}) was permanently deleted on {deleted_at}.
+
+What was removed:
+• Your account profile and credentials
+• All active sign-in sessions
+• All uploaded documents and parsed text chunks
+• Any shared workspace links you created
+
+Thank you for trying SAMVAD. You're always welcome back if you ever decide to create a new account:
+{site_url}
+
+If you did NOT request this deletion or have any questions, please contact us at samvad.support@gmail.com.
+
+Warm regards,
+The SAMVAD Team
+{settings.company_mailing_address}
+"""
+    html_content = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>{subject}</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#0c1412;color:#f2f9f7;margin:0;padding:32px 16px;">
+  <div style="max-width:540px;margin:0 auto;background-color:#101c19;border:1px solid #3f2222;border-radius:16px;overflow:hidden;">
+    <div style="background:#1c1414;padding:26px 24px;border-bottom:1px solid #3f2222;text-align:center;">
+      <div style="font-size:11px;font-family:monospace;letter-spacing:2px;color:#f87171;text-transform:uppercase;margin-bottom:8px;">Account Confirmation</div>
+      <h1 style="margin:0;font-size:22px;font-weight:700;color:#ffffff;">Account Permanently Deleted</h1>
+    </div>
+    <div style="padding:28px 24px;font-size:14px;line-height:1.65;color:#cbd5d1;">
+      <p style="margin-top:0;">Hello <strong style="color:#f2f9f7;">{recipient_name}</strong>,</p>
+      <p>Your SAMVAD account (<strong style="color:#f2f9f7;">{to_email}</strong>) was permanently deleted on <strong style="color:#f2f9f7;">{deleted_at}</strong> after password confirmation.</p>
+      <div style="background-color:#152723;border:1px solid #214139;border-radius:12px;padding:16px 18px;margin:20px 0;">
+        <div style="font-size:11px;font-family:monospace;text-transform:uppercase;letter-spacing:1px;color:#a0bfb7;margin-bottom:8px;">Permanently Removed</div>
+        <ul style="margin:0;padding-left:18px;font-size:13px;color:#cbd5d1;line-height:1.7;">
+          <li>Your user profile and password credentials</li>
+          <li>All active login sessions</li>
+          <li>Uploaded documents and parsed chunks</li>
+          <li>Shared research links created by this account</li>
+        </ul>
+      </div>
+      <p style="font-size:13px;color:#a0bfb7;">Thank you for using SAMVAD. If you ever want to return, you can create a new account anytime.</p>
+      <p style="font-size:12px;color:#fca5a5;margin-bottom:0;">Didn&apos;t request this deletion or have feedback? Contact <a href="mailto:samvad.support@gmail.com" style="color:#a78bfa;">samvad.support@gmail.com</a>.</p>
+    </div>
+    <div style="padding:18px 24px;background-color:#0c1412;border-top:1px solid #19312b;text-align:center;font-size:11px;color:#64857d;line-height:1.6;">
+      SAMVAD | संवाद &middot; {settings.company_mailing_address}<br>
+      samvad.support@gmail.com
+    </div>
+  </div>
+</body>
+</html>"""
+
+    msg = _build_mime_message(subject, to_email)
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    return _send_smtp_message(msg, to_email, "account-deleted")
+

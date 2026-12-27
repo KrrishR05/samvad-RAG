@@ -160,7 +160,11 @@ async def submit_query(
     "/query/stream",
     summary="Submit a query with Server-Sent Events (SSE) stage-by-stage streaming",
 )
-async def stream_query(request: Request, body: QueryRequest) -> StreamingResponse:
+async def stream_query(
+    request: Request,
+    body: QueryRequest,
+    user_id: str = Depends(get_request_user_id),
+) -> StreamingResponse:
     """
     Stream query pipeline execution progress in real time via Server-Sent Events (SSE) (Phase 5 — M5.3).
     Emits stage_start, stage_complete, and final complete response events.
@@ -181,6 +185,7 @@ async def stream_query(request: Request, body: QueryRequest) -> StreamingRespons
                 language=body.language,
                 retriever_strategy=body.retriever_strategy,
                 top_k=body.top_k,
+                user_id=user_id,
             ):
                 event_name = evt.get("event", "message")
                 data_str = json.dumps(evt, ensure_ascii=False)

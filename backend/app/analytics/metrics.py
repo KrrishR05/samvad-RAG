@@ -53,13 +53,14 @@ class MetricsStore:
             from app.db.connection import get_db
             db = get_db()
             rows = db.fetch_all(
-                "SELECT * FROM analytics_records ORDER BY timestamp DESC LIMIT 50"
+                "SELECT * FROM analytics_records ORDER BY timestamp DESC LIMIT 500"
             )
             rows.reverse()
             for r in rows:
                 self._records.append(
                     LatencyRecord(
                         request_id=r["request_id"],
+                        user_id=r.get("user_id") or "usr_samvad_default",
                         query_id=r.get("query_id") or r["request_id"],
                         timestamp=r["timestamp"],
                         success=bool(r.get("success", 1)),
@@ -91,15 +92,16 @@ class MetricsStore:
             db.execute(
                 """
                 INSERT INTO analytics_records (
-                    request_id, query_id, timestamp, success, strategy,
+                    request_id, user_id, query_id, timestamp, success, strategy,
                     query_text, chunks_retrieved, cached, stt_ms,
                     query_processing_ms, embedding_ms, retrieval_ms,
                     reranking_ms, generation_ms, guardrail_ms, total_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (request_id) DO NOTHING;
                 """,
                 (
                     entry.request_id,
+                    entry.user_id or "usr_samvad_default",
                     entry.query_id or entry.request_id,
                     entry.timestamp or datetime.now(timezone.utc).isoformat(),
                     1 if entry.success else 0,
@@ -125,27 +127,42 @@ class MetricsStore:
         with self._lock:
             self._records.clear()
 
+    def delete_for_user(self, user_id: str) -> None:
+        """Remove all in-memory latency records belonging to a specific user."""
+        with self._lock:
+            remaining = [r for r in self._records if r.user_id != user_id]
+            self._records.clear()
+            self._records.extend(remaining)
+
+    def _filtered_records(self, user_id: Optional[str] = None) -> list[LatencyRecord]:
+        with self._lock:
+            if user_id is None:
+                return list(self._records)
+            return [r for r in self._records if r.user_id == user_id]
+
     @property
     def total_requests(self) -> int:
         with self._lock:
             return len(self._records)
 
-    def get_recent_records(self, limit: int = 50) -> list[LatencyRecord]:
-        """Return the most recent latency records, newest first."""
-        with self._lock:
-            records = list(self._records)
+    def get_recent_records(
+        self,
+        limit: int = 50,
+        user_id: Optional[str] = None,
+    ) -> list[LatencyRecord]:
+        """Return the most recent latency records (scoped to user_id when provided), newest first."""
+        records = self._filtered_records(user_id=user_id)
         records.reverse()
         return records[:limit]
 
-    def get_summary(self) -> AnalyticsSummaryResponse:
-        """Compute an analytics summary across all recorded requests."""
-        with self._lock:
-            records = list(self._records)
+    def get_summary(self, user_id: Optional[str] = None) -> AnalyticsSummaryResponse:
+        """Compute an analytics summary across recorded requests (scoped to user_id when provided)."""
+        records = self._filtered_records(user_id=user_id)
 
         if not records:
             return AnalyticsSummaryResponse(
                 total_requests=0,
-                message="No benchmark data available. Run pipeline queries to collect latency metrics.",
+                message="No benchmark data available yet. Run queries in your workspace to collect latency metrics.",
             )
 
         return AnalyticsSummaryResponse(
@@ -153,10 +170,9 @@ class MetricsStore:
             stage_latency=self._compute_stage_stats(records),
         )
 
-    def get_latency_stats(self) -> LatencyStatsResponse:
-        """Compute detailed latency statistics."""
-        with self._lock:
-            records = list(self._records)
+    def get_latency_stats(self, user_id: Optional[str] = None) -> LatencyStatsResponse:
+        """Compute detailed latency statistics (scoped to user_id when provided)."""
+        records = self._filtered_records(user_id=user_id)
 
         if not records:
             return LatencyStatsResponse(

@@ -15,6 +15,7 @@ import type {
 } from "@/types/api";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnalyticsIcon, RefreshIcon } from "@/components/ui/Icons";
+import { useAuth } from "@/context/AuthContext";
 
 function safeFormatMs(val: unknown, decimals = 1, fallback = "—"): string {
   if (val == null) return fallback;
@@ -58,6 +59,8 @@ function StatBox({
 }
 
 export default function AnalyticsPage() {
+  const { user } = useAuth();
+  const activeUserId = user?.id ?? null;
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
   const [latency, setLatency] = useState<LatencyStatsResponse | null>(null);
   const [records, setRecords] = useState<LatencyRecordItem[]>([]);
@@ -92,11 +95,14 @@ export default function AnalyticsPage() {
   }, []);
 
   useEffect(() => {
+    setSummary(null);
+    setLatency(null);
+    setRecords([]);
     const id = window.setTimeout(() => {
       void loadAnalytics();
     }, 0);
     return () => window.clearTimeout(id);
-  }, [loadAnalytics]);
+  }, [loadAnalytics, activeUserId]);
 
   // Auto-refresh interval
   useEffect(() => {

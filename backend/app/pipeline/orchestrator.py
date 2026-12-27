@@ -350,6 +350,7 @@ class PipelineOrchestrator:
         language: Optional[str] = None,
         retriever_strategy: Optional[str] = None,
         top_k: Optional[int] = None,
+        user_id: Optional[str] = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Execute text RAG pipeline yielding real-time SSE progress events (Phase 5 — M5.3)."""
         rid = sanitize_request_id(request_id)
@@ -373,6 +374,7 @@ class PipelineOrchestrator:
                     top_k=top_k,
                     cfg=cfg,
                     on_event=_callback,
+                    user_id=user_id,
                 )
                 await queue.put({"event": "complete", "response": resp.model_dump(mode="json")})
             except Exception as exc:
@@ -577,7 +579,7 @@ class PipelineOrchestrator:
                 chunk_uid = extra.get("user_id")
                 if chunk_uid == user_id:
                     return True
-                if not chunk_uid and user_id == "usr_krrish_default":
+                if not chunk_uid and user_id == "usr_samvad_default":
                     return True
                 return False
 
@@ -669,6 +671,7 @@ class PipelineOrchestrator:
                     ret_ms=ret_stage.duration_ms,
                     rerank_ms=rerank_stage.duration_ms if rerank_stage else None,
                     stages=ps.results,
+                    user_id=user_id,
                 )
 
         if self.confidence_guard is not None and ranked_chunks and not about_samvad:
@@ -689,6 +692,7 @@ class PipelineOrchestrator:
                     ret_ms=ret_stage.duration_ms,
                     rerank_ms=rerank_stage.duration_ms if rerank_stage else None,
                     stages=ps.results,
+                    user_id=user_id,
                 )
         await _complete_stage(output={"context_chunks": len(ranked_chunks)})
 
@@ -741,6 +745,7 @@ class PipelineOrchestrator:
                 ret_ms=ret_stage.duration_ms,
                 rerank_ms=rerank_stage.duration_ms if rerank_stage else None,
                 stages=ps.results,
+                user_id=user_id,
             )
 
         # 6. Answer Generation
@@ -808,6 +813,7 @@ class PipelineOrchestrator:
             strategy=chosen_key,
             query_text=cleaned_query,
             chunks_retrieved=len(ranked_chunks),
+            user_id=user_id,
         )
 
         confidence = (
@@ -847,6 +853,7 @@ class PipelineOrchestrator:
         ret_ms: Optional[float],
         rerank_ms: Optional[float],
         stages: list[StageResult],
+        user_id: Optional[str] = None,
     ) -> QueryResponse:
         total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         latency = LatencyBreakdown(
@@ -861,6 +868,7 @@ class PipelineOrchestrator:
             success=False,
             strategy=chosen_key,
             chunks_retrieved=len(chunks),
+            user_id=user_id,
         )
         return QueryResponse(
             request_id=rid,
@@ -882,10 +890,12 @@ class PipelineOrchestrator:
         strategy: Optional[str] = None,
         query_text: Optional[str] = None,
         chunks_retrieved: Optional[int] = None,
+        user_id: Optional[str] = None,
     ) -> None:
         self.metrics_store.record(
             LatencyRecord(
                 request_id=rid,
+                user_id=user_id or "usr_samvad_default",
                 query_id=rid,
                 success=success,
                 strategy=strategy or "hybrid",

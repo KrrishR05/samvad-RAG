@@ -85,9 +85,9 @@ class AuthStore:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        "usr_krrish_default",
-                        "krrish@samvad.ai",
-                        "Krrish",
+                        "usr_samvad_default",
+                        "demo@samvad.ai",
+                        "Demo Researcher",
                         default_hash,
                         salt,
                         "email",
@@ -363,7 +363,13 @@ class AuthStore:
             computed_hash = self.hash_password(password, row["salt"])
             return hmac.compare_digest(computed_hash, row["password_hash"])
 
-    def set_user_password(self, user_id: str, new_password: str) -> Optional[UserRecord]:
+    def set_user_password(
+        self,
+        user_id: str,
+        new_password: str,
+        *,
+        keep_session_token: Optional[str] = None,
+    ) -> Optional[UserRecord]:
         salt = secrets.token_hex(16)
         pw_hash = self.hash_password(new_password, salt)
         now = datetime.now(timezone.utc).isoformat()
@@ -371,14 +377,24 @@ class AuthStore:
             cursor = conn.execute(
                 """
                 UPDATE users
-                SET password_hash = ?, salt = ?, updated_at = ?
+                SET password_hash = ?, salt = ?, reset_token_hash = NULL, reset_token_expires_at = NULL, updated_at = ?
                 WHERE id = ?
                 """,
                 (pw_hash, salt, now, user_id),
             )
-            conn.commit()
             if cursor.rowcount == 0:
+                conn.commit()
                 return None
+
+            # Invalidate other active sessions (keep only the caller's active session if provided)
+            if keep_session_token:
+                conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ? AND token != ?",
+                    (user_id, keep_session_token),
+                )
+            else:
+                conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            conn.commit()
 
         for tok, (_, rec) in list(self._token_cache.items()):
             if rec.id == user_id:
@@ -507,20 +523,41 @@ class AuthStore:
                 self._token_cache.pop(tok, None)
 
         with self._get_connection() as conn:
-            # Remove chunks & documents scoped to user (if tables exist)
-            for stmt in (
-                "DELETE FROM chunks WHERE user_id = ?",
-                "DELETE FROM documents WHERE user_id = ?",
-                "DELETE FROM shared_sessions WHERE created_by = ?",
-                "DELETE FROM sessions WHERE user_id = ?",
-            ):
-                try:
-                    conn.execute(stmt, (user_id,))
-                except Exception as exc:
-                    logger.warning("Account deletion cleanup failed for '%s': %s", stmt, exc)
+            # Remove chunks & documents scoped to user.
+            # Use SAVEPOINTs on PostgreSQL so an optional cleanup error never aborts the transaction.
+            cleanup_stmts = (
+                ("sp_chunks", "DELETE FROM chunks WHERE user_id = ?"),
+                ("sp_documents", "DELETE FROM documents WHERE user_id = ?"),
+                ("sp_analytics", "DELETE FROM analytics_records WHERE user_id = ?"),
+                ("sp_shared", "DELETE FROM shared_sessions WHERE created_by = ?"),
+                ("sp_sessions", "DELETE FROM sessions WHERE user_id = ?"),
+            )
+            for sp_name, stmt in cleanup_stmts:
+                if conn.is_postgres:
+                    try:
+                        conn.execute(f"SAVEPOINT {sp_name}")
+                        conn.execute(stmt, (user_id,))
+                        conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+                    except Exception as exc:
+                        conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name}")
+                        conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+                        logger.warning("Account deletion cleanup skipped for '%s': %s", stmt, exc)
+                else:
+                    try:
+                        conn.execute(stmt, (user_id,))
+                    except Exception as exc:
+                        logger.warning("Account deletion cleanup skipped for '%s': %s", stmt, exc)
             cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             conn.commit()
-            return cursor.rowcount > 0
+            deleted = cursor.rowcount > 0
+
+        if deleted:
+            try:
+                from app.analytics.metrics import get_metrics_store
+                get_metrics_store().delete_for_user(user_id)
+            except Exception as exc:
+                logger.warning("Failed to purge in-memory analytics for deleted user '%s': %s", user_id, exc)
+        return deleted
 
     # ─── Pro Plan Early Access Waitlist ───
 

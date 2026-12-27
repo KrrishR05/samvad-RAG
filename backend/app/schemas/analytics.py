@@ -22,6 +22,7 @@ class LatencyRecord(BaseModel):
     """
 
     request_id: str
+    user_id: Optional[str] = None
     query_id: Optional[str] = None
     timestamp: Optional[str] = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     success: bool = True

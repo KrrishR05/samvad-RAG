@@ -161,3 +161,166 @@ def test_pro_waitlist_registration_and_status(client: TestClient):
     )
     assert dup_join.status_code == 200
     assert dup_join.json()["status"] == "already_joined"
+
+
+def test_password_change_strict_and_delete_uses_updated_password(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.core.auth_store import AuthStore, get_auth_store
+    from app.core.config import get_settings
+    from app.db.connection import DatabaseManager
+
+    settings = get_settings().model_copy(
+        update={
+            "require_email_verification": False,
+            "check_leaked_passwords": False,
+        }
+    )
+    monkeypatch.setattr("app.api.routes_auth.get_settings", lambda: settings)
+
+    isolated_store = AuthStore(db=DatabaseManager(sqlite_db_path=tmp_path / "test_pw.db"))
+    app.dependency_overrides[get_auth_store] = lambda: isolated_store
+    sent_events: list[tuple[str, str, str | None]] = []
+    monkeypatch.setattr(
+        "app.api.routes_auth.send_password_changed_email",
+        lambda to_email, name=None, via_reset=False: sent_events.append(("password_changed", to_email, name)) or True,
+    )
+    monkeypatch.setattr(
+        "app.api.routes_auth.send_account_deleted_email",
+        lambda to_email, name=None: sent_events.append(("account_deleted", to_email, name)) or True,
+    )
+    client = TestClient(app)
+    try:
+        email = f"pwtest.{uuid.uuid4().hex[:8]}@samvad.ai"
+        old_pw = "InitialPass#2026"
+        new_pw = "UpdatedStrong#99"
+
+        # 1. Sign up & create a second session (simulating another device)
+        signup_res = client.post(
+            "/api/v1/auth/signup",
+            json={"name": "Password Tester", "email": email, "password": old_pw},
+        )
+        assert signup_res.status_code == 201
+        token_primary = signup_res.json()["token"]
+
+        other_login = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": old_pw},
+        )
+        assert other_login.status_code == 200
+        token_other = other_login.json()["token"]
+
+        auth_headers = {"Authorization": f"Bearer {token_primary}"}
+
+        # 1b. Step 1 verify-password endpoint: wrong -> 403, right -> 200
+        assert (
+            client.post(
+                "/api/v1/auth/verify-password",
+                json={"current_password": "WrongPassword#1"},
+                headers=auth_headers,
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/v1/auth/verify-password",
+                json={"current_password": old_pw},
+                headers=auth_headers,
+            ).status_code
+            == 200
+        )
+
+        # 2. Changing without current_password -> 400
+        no_curr = client.post(
+            "/api/v1/auth/password",
+            json={"new_password": new_pw, "confirm_password": new_pw},
+            headers=auth_headers,
+        )
+        assert no_curr.status_code == 400
+
+        # 3. Changing with wrong current_password -> 403
+        wrong_curr = client.post(
+            "/api/v1/auth/password",
+            json={
+                "current_password": "WrongPassword#1",
+                "new_password": new_pw,
+                "confirm_password": new_pw,
+            },
+            headers=auth_headers,
+        )
+        assert wrong_curr.status_code == 403
+
+        # 4. Changing to identical password -> 400
+        same_pw = client.post(
+            "/api/v1/auth/password",
+            json={
+                "current_password": old_pw,
+                "new_password": old_pw,
+                "confirm_password": old_pw,
+            },
+            headers=auth_headers,
+        )
+        assert same_pw.status_code == 400
+
+        # 5. Mismatched confirm_password -> 400
+        mismatch_pw = client.post(
+            "/api/v1/auth/password",
+            json={
+                "current_password": old_pw,
+                "new_password": new_pw,
+                "confirm_password": "DifferentConfirm#1",
+            },
+            headers=auth_headers,
+        )
+        assert mismatch_pw.status_code == 400
+
+        # 6. Valid password change -> 200
+        change_res = client.post(
+            "/api/v1/auth/password",
+            json={
+                "current_password": old_pw,
+                "new_password": new_pw,
+                "confirm_password": new_pw,
+            },
+            headers=auth_headers,
+        )
+        assert change_res.status_code == 200
+        assert change_res.json()["user"]["has_password"] is True
+        assert ("password_changed", email, "Password Tester") in sent_events
+
+        # Current session stays valid; other device session is revoked
+        assert client.get("/api/v1/auth/me", headers=auth_headers).status_code == 200
+        assert (
+            client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token_other}"}).status_code
+            == 401
+        )
+
+        # 7. Old password no longer works for login
+        assert client.post("/api/v1/auth/login", json={"email": email, "password": old_pw}).status_code == 401
+        # New password works for login
+        assert client.post("/api/v1/auth/login", json={"email": email, "password": new_pw}).status_code == 200
+
+        # 8. Delete account with OLD password -> 403 rejected, account still intact
+        del_old = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": old_pw},
+            headers=auth_headers,
+        )
+        assert del_old.status_code == 403
+        assert client.get("/api/v1/auth/me", headers=auth_headers).status_code == 200
+        assert ("account_deleted", email, "Password Tester") not in sent_events
+
+        # 9. Delete account with NEW updated password -> 200 permanently deleted
+        del_new = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": new_pw},
+            headers=auth_headers,
+        )
+        assert del_new.status_code == 200
+        assert client.get("/api/v1/auth/me", headers=auth_headers).status_code == 401
+        assert ("account_deleted", email, "Password Tester") in sent_events
+    finally:
+        app.dependency_overrides.pop(get_auth_store, None)

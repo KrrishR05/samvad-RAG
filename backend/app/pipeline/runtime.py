@@ -194,7 +194,7 @@ class SamvadRuntime:
         chunk_strategy: ChunkStrategy = ChunkStrategy.SLIDING_WINDOW,
         chunk_size: int = 800,
         chunk_overlap: int = 120,
-        user_id: str = "usr_krrish_default",
+        user_id: str = "usr_samvad_default",
     ) -> tuple[DocumentRecord, bool, int]:
         """
         Parse, deduplicate, chunk, persist, and index a document.

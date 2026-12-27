@@ -130,9 +130,14 @@ class DeleteAccountRequest(BaseModel):
     confirm_text: Optional[str] = Field(default=None, max_length=32, description="Deprecated; password is required")
 
 
+class VerifyPasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128, description="Current account password to verify")
+
+
 class SetPasswordRequest(BaseModel):
     current_password: Optional[str] = Field(default=None, max_length=128, description="Current password if already set")
     new_password: str = Field(..., min_length=8, max_length=128, description="New account password (min 8 chars)")
+    confirm_password: Optional[str] = Field(default=None, max_length=128, description="Optional confirmation matching new_password")
 
 
 class WaitlistRequest(BaseModel):

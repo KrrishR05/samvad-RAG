@@ -44,7 +44,7 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
         """
         CREATE TABLE IF NOT EXISTS documents (
             doc_id TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL DEFAULT 'usr_krrish_default',
+            user_id TEXT NOT NULL DEFAULT 'usr_samvad_default',
             filename TEXT NOT NULL,
             content_hash TEXT NOT NULL,
             media_type TEXT NOT NULL,
@@ -59,7 +59,7 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
 
         CREATE TABLE IF NOT EXISTS chunks (
             chunk_id TEXT PRIMARY KEY,
-            user_id TEXT DEFAULT 'usr_krrish_default',
+            user_id TEXT DEFAULT 'usr_samvad_default',
             parent_document_id TEXT NOT NULL,
             text TEXT NOT NULL,
             language TEXT,
@@ -79,8 +79,8 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
     # Migrate existing documents and chunks tables to include user_id if not present
     if db.is_postgres:
         try:
-            db.execute("ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT 'usr_krrish_default';")
-            db.execute("ALTER TABLE public.chunks ADD COLUMN IF NOT EXISTS user_id TEXT DEFAULT 'usr_krrish_default';")
+            db.execute("ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT 'usr_samvad_default';")
+            db.execute("ALTER TABLE public.chunks ADD COLUMN IF NOT EXISTS user_id TEXT DEFAULT 'usr_samvad_default';")
             db.execute("CREATE INDEX IF NOT EXISTS idx_documents_user ON public.documents(user_id);")
             db.execute("CREATE INDEX IF NOT EXISTS idx_chunks_user ON public.chunks(user_id);")
         except Exception as exc:
@@ -90,10 +90,10 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
             # SQLite safe column addition
             doc_cols = [r["name"] for r in db.fetch_all("PRAGMA table_info(documents);")]
             if "user_id" not in doc_cols:
-                db.execute("ALTER TABLE documents ADD COLUMN user_id TEXT NOT NULL DEFAULT 'usr_krrish_default';")
+                db.execute("ALTER TABLE documents ADD COLUMN user_id TEXT NOT NULL DEFAULT 'usr_samvad_default';")
             chunk_cols = [r["name"] for r in db.fetch_all("PRAGMA table_info(chunks);")]
             if "user_id" not in chunk_cols:
-                db.execute("ALTER TABLE chunks ADD COLUMN user_id TEXT DEFAULT 'usr_krrish_default';")
+                db.execute("ALTER TABLE chunks ADD COLUMN user_id TEXT DEFAULT 'usr_samvad_default';")
             db.execute("CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);")
             db.execute("CREATE INDEX IF NOT EXISTS idx_chunks_user ON chunks(user_id);")
         except Exception as exc:
@@ -168,6 +168,7 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
         """
         CREATE TABLE IF NOT EXISTS analytics_records (
             request_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL DEFAULT 'usr_samvad_default',
             query_id TEXT,
             timestamp TEXT NOT NULL,
             success INTEGER DEFAULT 1,
@@ -197,6 +198,22 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
         );
         """
     )
+
+    # Migrate existing analytics_records table to include user_id safely
+    if db.is_postgres:
+        try:
+            db.execute("ALTER TABLE public.analytics_records ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT 'usr_samvad_default';")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_analytics_user ON public.analytics_records(user_id);")
+        except Exception as exc:
+            logger.debug("PostgreSQL analytics_records user_id check: %s", exc)
+    else:
+        try:
+            analytics_cols = [r["name"] for r in db.fetch_all("PRAGMA table_info(analytics_records);")]
+            if "user_id" not in analytics_cols:
+                db.execute("ALTER TABLE analytics_records ADD COLUMN user_id TEXT NOT NULL DEFAULT 'usr_samvad_default';")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_analytics_user ON analytics_records(user_id);")
+        except Exception as exc:
+            logger.debug("SQLite analytics_records user_id check: %s", exc)
 
     # Enable Row Level Security (RLS) on PostgreSQL for enterprise data isolation
     if db.is_postgres:
