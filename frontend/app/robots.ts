@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL || "https://samvad.ai"
+  process.env.NEXT_PUBLIC_SITE_URL || "https://samvadai.app"
 ).replace(/\/+$/, "");
 
 export default function robots(): MetadataRoute.Robots {
@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/documents", "/architecture", "/analytics", "/privacy", "/terms"],
+        allow: ["/", "/documents", "/architecture", "/analytics", "/faq", "/contact", "/privacy", "/terms"],
         disallow: ["/auth/", "/settings", "/share/", "/api/", "/verify-email", "/reset-password"],
       },
     ],
