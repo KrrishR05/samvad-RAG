@@ -161,12 +161,6 @@ class SamvadRuntime:
             self._index_lock = asyncio.Lock()
         return self._index_lock
 
-        # Restore lexical index & persisted dense vectors if available on disk
-        existing_chunks = self.document_store.get_all_chunks()
-        if existing_chunks:
-            self.lexical_retriever.build_index(existing_chunks)
-            self.dense_retriever.load_index()
-
     async def ensure_indexes_ready(self) -> None:
         """Rebuild in-memory/dense indexes if SQLite has chunks not yet indexed in dense."""
         chunks = self.document_store.get_all_chunks()

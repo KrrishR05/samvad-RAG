@@ -5,12 +5,13 @@ import { AuthProvider } from "@/context/AuthContext";
 import { KnowledgeBaseProvider } from "@/context/KnowledgeBaseContext";
 
 const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL || "https://samvad.ai"
+  process.env.NEXT_PUBLIC_SITE_URL || "https://samvadai.app"
 ).replace(/\/+$/, "");
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#0a0f0e" },
     { media: "(prefers-color-scheme: light)", color: "#f6f5f2" },

@@ -40,9 +40,21 @@ class SpeakRequest(BaseModel):
     "/voice/speak",
     summary="Synthesize speech audio from text (TTS via Sarvam Bulbul v3)",
 )
-async def speak_text(request: Request, payload: SpeakRequest) -> Response:
+async def speak_text(
+    request: Request,
+    payload: SpeakRequest,
+    user_id: str = Depends(get_request_user_id),
+) -> Response:
     """Convert text into natural speech audio using Sarvam AI Bulbul v3."""
+    settings = get_settings()
     _, sarvam_override = extract_byok_overrides(request)
+    get_usage_limiter().check_and_consume(
+        "voice",
+        build_usage_subject(request, user_id),
+        has_byok=bool(sarvam_override),
+        settings=settings,
+        request_id=getattr(request.state, "request_id", None),
+    )
     tts = SarvamTTSProvider(api_key=sarvam_override)
     audio_bytes = await asyncio.to_thread(
         tts.synthesize,

@@ -45,6 +45,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         settings.environment.value,
         settings.app_version,
     )
+    if settings.environment.value == "production":
+        if not settings.enable_rate_limiting:
+            logger.warning("SECURITY: ENABLE_RATE_LIMITING is False in production.")
+        if not settings.enable_usage_limits:
+            logger.warning("SECURITY: ENABLE_USAGE_LIMITS is False in production.")
+        if not settings.unsubscribe_secret:
+            logger.warning("SECURITY: UNSUBSCRIBE_SECRET is empty in production.")
+        if not settings.admin_api_key and not settings.api_key:
+            logger.warning("SECURITY: ADMIN_API_KEY/API_KEY is empty in production.")
     from app.db.connection import get_db
     from app.db.schema import init_database_tables
     db = get_db()

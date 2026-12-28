@@ -656,7 +656,7 @@ export function AppShell({
   );
 
   return (
-    <div className="h-screen w-full flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="h-dvh w-full flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Sidebar */}
       {sidebarOpen && (
         <aside className="hidden md:block w-[260px] shrink-0 h-full">
@@ -699,7 +699,8 @@ export function AppShell({
                 }
               }}
               title="Toggle navigation sidebar"
-              className={`p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
+              aria-label="Toggle navigation sidebar"
+              className={`min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
                 sidebarOpen ? "md:hidden" : ""
               }`}
             >

@@ -50,7 +50,7 @@ function ResetPasswordContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+    <div className="min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
       <div className="max-w-md w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-7 sm:p-8 space-y-5 shadow-xl">
         <div className="flex flex-col items-center gap-2.5 text-center">
           <SamvadLogo className="w-10 h-10" />
@@ -186,7 +186,7 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)]">
+        <div className="min-h-dvh flex items-center justify-center bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)]">
           Loading password reset...
         </div>
       }

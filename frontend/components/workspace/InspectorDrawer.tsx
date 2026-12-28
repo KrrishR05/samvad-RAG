@@ -68,7 +68,7 @@ export function InspectorDrawer({
       />
       <aside
         aria-label="Evidence and Pipeline Inspector"
-        className="fixed inset-0 z-50 w-full h-full sm:left-auto sm:w-[400px] lg:static lg:inset-auto lg:z-auto lg:w-[390px] shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col shadow-2xl lg:shadow-none"
+        className="fixed inset-0 z-50 w-full h-dvh sm:left-auto sm:w-[400px] lg:static lg:inset-auto lg:z-auto lg:h-auto lg:w-[390px] shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col shadow-2xl lg:shadow-none pb-[env(safe-area-inset-bottom)] lg:pb-0"
       >
       {/* Header + Tabs */}
       <div className="h-14 shrink-0 px-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
@@ -100,7 +100,8 @@ export function InspectorDrawer({
         <button
           type="button"
           onClick={onClose}
-          className="px-2 py-1 rounded text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          aria-label="Close inspector"
+          className="min-h-[44px] sm:min-h-0 px-3 sm:px-2 py-1 rounded text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           Close
         </button>

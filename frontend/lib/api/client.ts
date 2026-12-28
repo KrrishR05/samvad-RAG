@@ -68,15 +68,24 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
   const authHeaders = getAuthHeaders();
   const byokHeaders = getByokHeaders();
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders,
-      ...byokHeaders,
-      ...options?.headers,
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+        ...byokHeaders,
+        ...options?.headers,
+      },
+    });
+  } catch {
+    throw new ApiClientError(
+      "Network connection lost or SAMVAD server is temporarily unreachable. Please check your connection and retry.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -161,6 +170,18 @@ export async function submitTextQuery(body: QueryRequest): Promise<QueryResponse
   });
 }
 
+function audioExtFromMime(mime?: string): string {
+  const base = (mime || "").split(";")[0].trim().toLowerCase();
+  if (base === "audio/mp4" || base === "video/mp4") return "mp4";
+  if (base === "audio/x-m4a" || base === "audio/m4a") return "m4a";
+  if (base === "audio/aac") return "aac";
+  if (base === "audio/ogg" || base === "application/ogg") return "ogg";
+  if (base === "audio/wav" || base === "audio/x-wav") return "wav";
+  if (base === "audio/mpeg" || base === "audio/mp3") return "mp3";
+  if (base === "audio/flac") return "flac";
+  return "webm";
+}
+
 export async function submitVoiceQuery(
   audio: Blob,
   requestId?: string,
@@ -169,7 +190,8 @@ export async function submitVoiceQuery(
   topK?: number
 ): Promise<QueryResponse> {
   const formData = new FormData();
-  formData.append("audio", audio, "recording.webm");
+  const ext = audioExtFromMime(audio.type);
+  formData.append("audio", audio, `recording.${ext}`);
   if (requestId) formData.append("request_id", requestId);
   if (language) formData.append("language", language);
   if (retrieverStrategy) formData.append("retriever_strategy", retrieverStrategy);
@@ -202,11 +224,13 @@ export async function synthesizeSpeech(
   text: string,
   language?: string
 ): Promise<Blob> {
+  const authHeaders = getAuthHeaders();
   const byokHeaders = getByokHeaders();
   const res = await fetch(`${API_BASE}/api/v1/voice/speak`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders,
       ...byokHeaders,
     },
     body: JSON.stringify({ text, language }),
