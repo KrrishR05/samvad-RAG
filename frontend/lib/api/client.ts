@@ -68,15 +68,24 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
   const authHeaders = getAuthHeaders();
   const byokHeaders = getByokHeaders();
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders,
-      ...byokHeaders,
-      ...options?.headers,
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+        ...byokHeaders,
+        ...options?.headers,
+      },
+    });
+  } catch {
+    throw new ApiClientError(
+      "Network connection lost or SAMVAD server is temporarily unreachable. Please check your connection and retry.",
+      0,
+      "NETWORK_ERROR"
+    );
+  }
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);

@@ -174,6 +174,20 @@ async def stream_query(
         if body.request_id
         else getattr(request.state, "request_id", None) or sanitize_request_id(None)
     )
+    settings = get_settings()
+    llm_override, _ = extract_byok_overrides(request)
+    gen_override = (
+        create_generator_from_override(settings, **llm_override)
+        if llm_override
+        else None
+    )
+    get_usage_limiter().check_and_consume(
+        "text",
+        build_usage_subject(request, user_id),
+        has_byok=gen_override is not None,
+        settings=settings,
+        request_id=rid,
+    )
 
     async def event_generator():
         token = current_request_id.set(rid)
@@ -199,6 +213,7 @@ async def stream_query(
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
             "X-Request-ID": rid,
         },
     )

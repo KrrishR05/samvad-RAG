@@ -120,6 +120,12 @@ class DatabaseManager:
                     f"Failed to connect to PostgreSQL after 3 attempts: {last_err}"
                 ) from last_err
         else:
+            from app.core.config import get_settings
+
+            if get_settings().environment.value == "production":
+                raise RuntimeError(
+                    "DATABASE_URL must be configured in production. Refusing to fall back to ephemeral SQLite."
+                )
             self.sqlite_db_path.parent.mkdir(parents=True, exist_ok=True)
             logger.info(
                 "DatabaseManager initialized in SQLite mode: %s",

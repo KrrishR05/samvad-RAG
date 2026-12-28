@@ -4,15 +4,15 @@ services:
     container_name: samvad-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: samvad
-      POSTGRES_USER: samvad_user
-      POSTGRES_PASSWORD: samvad_secret_password
+      POSTGRES_DB: ${POSTGRES_DB:-samvad}
+      POSTGRES_USER: ${POSTGRES_USER:-samvad_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-samvad_dev_only_change_me}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U samvad_user -d samvad"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-samvad_user} -d ${POSTGRES_DB:-samvad}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -24,34 +24,44 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql://samvad_user:samvad_secret_password@postgres:5432/samvad
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - DEBUG=${DEBUG:-false}
+      - DATABASE_URL=${DATABASE_URL:-postgresql://samvad_user:samvad_dev_only_change_me@postgres:5432/samvad}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - ENABLE_RATE_LIMITING=${ENABLE_RATE_LIMITING:-true}
+      - ENABLE_USAGE_LIMITS=${ENABLE_USAGE_LIMITS:-true}
     env_file:
-      - path: .env
+      - path: ./backend/.env
         required: false
-    volumes:
-      - ./backend:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
     ports:
       - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
-    env_file:
-      - path: .env
-        required: false
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    command: npm run dev
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   pgdata:
