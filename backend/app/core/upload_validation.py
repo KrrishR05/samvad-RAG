@@ -30,6 +30,9 @@ ALLOWED_AUDIO_MIME_TYPES: frozenset[str] = frozenset(
         "audio/flac",
         "audio/x-flac",
         "audio/mp4",
+        "video/mp4",  # Safari / iOS MediaRecorder may emit video/mp4 for AAC audio
+        "audio/x-m4a",
+        "audio/m4a",
         "audio/aac",
     }
 )

@@ -11,7 +11,7 @@
 
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export type RecorderState =
   | "idle"
@@ -31,6 +31,7 @@ interface UseVoiceRecorderReturn {
   error: string | null;
   liveTranscript: string;
   isListening: boolean;
+  durationSeconds: number;
   startRecording: () => Promise<void>;
   stopRecording: () => void;
   cancelRecording: () => void;
@@ -46,6 +47,29 @@ const LANG_MAP: Record<string, string> = {
   mr: "mr-IN",
 };
 
+const PREFERRED_AUDIO_MIMES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/mp4;codecs=mp4a.40.2",
+  "audio/mp4",
+  "audio/aac",
+  "audio/ogg;codecs=opus",
+  "audio/ogg",
+];
+
+function selectSupportedAudioMime(): string | undefined {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return undefined;
+  }
+  return PREFERRED_AUDIO_MIMES.find((mime) => {
+    try {
+      return MediaRecorder.isTypeSupported(mime);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function useVoiceRecorder(
   options?: UseVoiceRecorderOptions
 ): UseVoiceRecorderReturn {
@@ -53,6 +77,7 @@ export function useVoiceRecorder(
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [liveTranscript, setLiveTranscript] = useState("");
+  const [durationSeconds, setDurationSeconds] = useState(0);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -60,20 +85,41 @@ export function useVoiceRecorder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const recognitionRef = useRef<any>(null);
 
+  useEffect(() => {
+    if (state !== "recording") return;
+    const id = window.setInterval(() => {
+      setDurationSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [state]);
+
   const startRecording = useCallback(async () => {
     setError(null);
     setAudioBlob(null);
     setLiveTranscript("");
+    setDurationSeconds(0);
     setState("requesting");
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== "function"
+    ) {
+      setError(
+        "Voice recording requires HTTPS (or localhost) and a browser with microphone support."
+      );
+      setState("error");
+      return;
+    }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : "audio/webm";
-
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const preferredMime = selectSupportedAudioMime();
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+      const effectiveMime = recorder.mimeType || preferredMime || "audio/mp4";
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
       cancelledRef.current = false;
@@ -94,7 +140,7 @@ export function useVoiceRecorder(
           return;
         }
 
-        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const blob = new Blob(chunksRef.current, { type: effectiveMime });
         setAudioBlob(blob);
         setState("stopped");
       };
@@ -105,8 +151,12 @@ export function useVoiceRecorder(
         stream.getTracks().forEach((track) => track.stop());
       };
 
-      // Buffer audio chunks every 250ms
-      recorder.start(250);
+      // Buffer audio chunks every 250ms (fallback without timeslice for older Safari)
+      try {
+        recorder.start(250);
+      } catch {
+        recorder.start();
+      }
       setState("recording");
 
       // Optional real-time speech recognition for instant visual typing feedback
@@ -206,6 +256,7 @@ export function useVoiceRecorder(
     chunksRef.current = [];
     setAudioBlob(null);
     setLiveTranscript("");
+    setDurationSeconds(0);
     setError(null);
     setState("idle");
   }, []);
@@ -213,6 +264,7 @@ export function useVoiceRecorder(
   const reset = useCallback(() => {
     setAudioBlob(null);
     setLiveTranscript("");
+    setDurationSeconds(0);
     setError(null);
     setState("idle");
   }, []);
@@ -224,11 +276,12 @@ export function useVoiceRecorder(
       error,
       liveTranscript,
       isListening: state === "recording",
+      durationSeconds,
       startRecording,
       stopRecording,
       cancelRecording,
       reset,
     }),
-    [state, audioBlob, error, liveTranscript, startRecording, stopRecording, cancelRecording, reset]
+    [state, audioBlob, error, liveTranscript, durationSeconds, startRecording, stopRecording, cancelRecording, reset]
   );
 }

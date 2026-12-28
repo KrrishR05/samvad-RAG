@@ -82,11 +82,16 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
     state: recState,
     audioBlob,
     error: recError,
+    durationSeconds,
     startRecording,
     stopRecording,
     cancelRecording,
     reset: resetRecorder,
   } = useVoiceRecorder(voiceOptions);
+
+  const formattedDuration = `${Math.floor(durationSeconds / 60)}:${String(
+    durationSeconds % 60
+  ).padStart(2, "0")}`;
 
   useImperativeHandle(
     ref,
@@ -156,17 +161,20 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
   const isRecording = recState === "recording";
 
   return (
-    <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-sm px-4 py-2.5 flex flex-col justify-center">
+    <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-sm px-3 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex flex-col justify-center">
       <form
         onSubmit={handleSubmit}
         className="max-w-3xl mx-auto w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-panel)] focus-within:border-[var(--accent-border)] focus-within:shadow-[0_0_20px_rgba(167,139,250,0.1)] transition-all"
       >
         {isRecording && (
           <div className="px-4 py-1.5 flex items-center justify-between text-xs border-b border-[var(--border-subtle)] bg-[var(--status-error-soft)] text-[var(--status-error)] rounded-t-xl">
-            <span className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[var(--status-error)] animate-pulse" />
-              <span className="font-medium font-mono-tech">
-                {reRecordLabel || "Listening to microphone... speak now"}
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[var(--status-error)] animate-pulse shrink-0" />
+              <span className="font-medium font-mono-tech truncate">
+                {reRecordLabel || "Listening... speak now"}
+              </span>
+              <span className="font-mono-tech text-[11px] tabular-nums shrink-0 px-1.5 py-0.5 rounded bg-[var(--status-error)]/15">
+                {formattedDuration}
               </span>
             </span>
             <button
@@ -191,7 +199,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
               ? "Listening... spoken words will appear here live as you talk."
               : "Ask a research question across your indexed documents..."
           }
-          className="w-full resize-none bg-transparent px-3.5 pt-2 pb-1 text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60 overflow-y-auto max-h-[72px]"
+          className="w-full resize-none bg-transparent px-3.5 pt-2 pb-1 text-base sm:text-[13.5px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60 overflow-y-auto max-h-[72px]"
           style={{ minHeight: "38px" }}
         />
 
@@ -255,7 +263,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
                 onClick={handleCancelVoice}
                 aria-label="Cancel voice recording"
                 title="Cancel recording without sending"
-                className="w-9 h-9 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--status-error)]/50 hover:bg-[var(--status-error-soft)] flex items-center justify-center transition-all cursor-pointer active:scale-95"
+                className="w-11 h-11 sm:w-9 sm:h-9 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--status-error)]/50 hover:bg-[var(--status-error-soft)] flex items-center justify-center transition-all cursor-pointer active:scale-95"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -283,7 +291,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
                   ? "Stop and submit voice query"
                   : "Speak your query (Sarvam AI Indic STT)"
               }
-              className={`relative w-9 h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`relative w-11 h-11 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center transition-all cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
                 isRecording
                   ? "bg-[var(--status-error)] border-[var(--status-error)] text-white shadow-[0_0_18px_rgba(239,68,68,0.45)]"
                   : "bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent)]/20 hover:shadow-[0_0_16px_rgba(167,139,250,0.28)]"
@@ -305,7 +313,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
               disabled={!query.trim() || disabled || isRecording}
               aria-label="Send query"
               title="Send query (Enter)"
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+              className={`w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
                 !query.trim() || disabled || isRecording
                   ? "bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-subtle)] opacity-55 cursor-not-allowed"
                   : "bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] shadow-[0_0_16px_rgba(167,139,250,0.3)]"

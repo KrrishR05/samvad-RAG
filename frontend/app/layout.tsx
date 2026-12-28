@@ -11,6 +11,7 @@ const SITE_URL = (
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#0a0f0e" },
     { media: "(prefers-color-scheme: light)", color: "#f6f5f2" },
