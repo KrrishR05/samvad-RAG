@@ -142,11 +142,13 @@ def test_tts_and_stream_enforce_usage_limits(monkeypatch: pytest.MonkeyPatch):
             "free_rpm_text_limit": 1,
             "free_daily_voice_limit": 1,
             "free_rpm_voice_limit": 1,
+            "sarvam_api_key": "test-sarvam-api-key",
         }
     )
     limiter = UsageLimiter()
     monkeypatch.setattr("app.api.routes_voice.get_settings", lambda: strict_settings)
     monkeypatch.setattr("app.api.routes_voice.get_usage_limiter", lambda: limiter)
+    monkeypatch.setattr("app.speech.tts.get_settings", lambda: strict_settings)
     monkeypatch.setattr("app.api.routes_query.get_settings", lambda: strict_settings)
     monkeypatch.setattr("app.api.routes_query.get_usage_limiter", lambda: limiter)
     monkeypatch.setattr(
