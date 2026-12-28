@@ -12,6 +12,13 @@ import {
 import type { PipelineStatusResponse, RetrieverStrategy } from "@/types/api";
 import { AppShell, type SidebarSessionItem } from "@/components/layout/AppShell";
 import { useAuth } from "@/context/AuthContext";
+import {
+  GUEST_MESSAGES,
+  GUEST_QUERY_LIMIT,
+  getGuestQueriesUsed,
+  isExplicitlyLoggedOut,
+  setGuestQueriesUsed,
+} from "@/lib/guest";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
 import { QueryComposer, type QueryComposerHandle } from "@/components/workspace/QueryComposer";
 import {
@@ -72,9 +79,59 @@ function createEmptySession(): ResearchSession {
 }
 
 export default function ResearchWorkspacePage() {
-  const { user } = useAuth();
+  const { user, isReady: authReady, isAuthenticated, openAuthModal } = useAuth();
   const userScope = user?.id ? user.id : "guest";
   const loadedUserScopeRef = useRef<string | null>(null);
+  const [guestUsed, setGuestUsed] = useState(0);
+  const [loggedOutFlag, setLoggedOutFlag] = useState(false);
+
+  useEffect(() => {
+    const syncGuest = () => {
+      setGuestUsed(getGuestQueriesUsed());
+      setLoggedOutFlag(isExplicitlyLoggedOut());
+    };
+    syncGuest();
+    window.addEventListener("samvad-guest-updated", syncGuest);
+    window.addEventListener("storage", syncGuest);
+    return () => {
+      window.removeEventListener("samvad-guest-updated", syncGuest);
+      window.removeEventListener("storage", syncGuest);
+    };
+  }, [user, authReady]);
+
+  const checkCanQuery = useCallback((): boolean => {
+    if (isAuthenticated) return true;
+    if (isExplicitlyLoggedOut()) {
+      openAuthModal("login", GUEST_MESSAGES.loggedOut);
+      return false;
+    }
+    if (getGuestQueriesUsed() >= GUEST_QUERY_LIMIT) {
+      openAuthModal("signup", GUEST_MESSAGES.trialExhausted);
+      return false;
+    }
+    return true;
+  }, [isAuthenticated, openAuthModal]);
+
+  const handleAuthGateError = useCallback(
+    (err: unknown): boolean => {
+      if (
+        err instanceof ApiClientError &&
+        (err.statusCode === 401 || err.code === "AUTH_REQUIRED")
+      ) {
+        const isLogout = isExplicitlyLoggedOut();
+        if (!isLogout) {
+          setGuestQueriesUsed(GUEST_QUERY_LIMIT);
+        }
+        openAuthModal(
+          isLogout ? "login" : "signup",
+          err.message || (isLogout ? GUEST_MESSAGES.loggedOut : GUEST_MESSAGES.trialExhausted)
+        );
+        return true;
+      }
+      return false;
+    },
+    [openAuthModal]
+  );
 
   const [sessions, setSessions] = useState<ResearchSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -383,6 +440,7 @@ export default function ResearchWorkspacePage() {
       topK: number;
     }) => {
       if (!activeSession) return;
+      if (!checkCanQuery()) return;
       const sessionId = activeSession.id;
       const turnId = `turn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
@@ -445,6 +503,16 @@ export default function ResearchWorkspacePage() {
           setInspectorOpen(true);
         }
       } catch (err) {
+        if (handleAuthGateError(err)) {
+          setSessions((prev) =>
+            prev.map((sess) =>
+              sess.id !== sessionId
+                ? sess
+                : { ...sess, turns: sess.turns.filter((t) => t.id !== turnId) }
+            )
+          );
+          return;
+        }
         updateTurnInSession(sessionId, turnId, {
           error:
             err instanceof Error
@@ -456,7 +524,7 @@ export default function ResearchWorkspacePage() {
         });
       }
     },
-    [activeSession, autoOpenInspector, updateTurnInSession]
+    [activeSession, autoOpenInspector, checkCanQuery, handleAuthGateError, updateTurnInSession]
   );
 
   const handleSubmitVoice = useCallback(
@@ -467,6 +535,7 @@ export default function ResearchWorkspacePage() {
       topK?: number
     ) => {
       if (!activeSession) return;
+      if (!checkCanQuery()) return;
       const retryTarget = retryVoiceTargetRef.current;
       retryVoiceTargetRef.current = null;
       setIsReRecordingRetry(false);
@@ -547,6 +616,18 @@ export default function ResearchWorkspacePage() {
           setInspectorOpen(true);
         }
       } catch (err) {
+        if (handleAuthGateError(err)) {
+          voiceBlobsRef.current.delete(turnId);
+          void deleteVoiceBlob(turnId);
+          setSessions((prev) =>
+            prev.map((sess) =>
+              sess.id !== sessionId
+                ? sess
+                : { ...sess, turns: sess.turns.filter((t) => t.id !== turnId) }
+            )
+          );
+          return;
+        }
         updateTurnInSession(sessionId, turnId, {
           error:
             err instanceof Error
@@ -558,17 +639,18 @@ export default function ResearchWorkspacePage() {
         });
       }
     },
-    [activeSession, autoOpenInspector, defaultStrategy, updateTurnInSession]
+    [activeSession, autoOpenInspector, checkCanQuery, defaultStrategy, handleAuthGateError, updateTurnInSession]
   );
 
   const handleRecordAgain = useCallback(
     (turnId: string) => {
       if (!activeSession) return;
+      if (!checkCanQuery()) return;
       retryVoiceTargetRef.current = { sessionId: activeSession.id, turnId };
       setIsReRecordingRetry(true);
       composerRef.current?.startRecording();
     },
-    [activeSession]
+    [activeSession, checkCanQuery]
   );
 
   const handleCancelVoiceRetry = useCallback(() => {
@@ -579,6 +661,7 @@ export default function ResearchWorkspacePage() {
   const handleRetryTurn = useCallback(
     async (turnId: string) => {
       if (!activeSession) return;
+      if (!checkCanQuery()) return;
       const sessionId = activeSession.id;
       const turnIdx = activeSession.turns.findIndex((t) => t.id === turnId);
       if (turnIdx === -1) return;
@@ -631,6 +714,10 @@ export default function ResearchWorkspacePage() {
             setInspectorOpen(true);
           }
         } catch (err) {
+          if (handleAuthGateError(err)) {
+            updateTurnInSession(sessionId, turnId, { isLoading: false });
+            return;
+          }
           updateTurnInSession(sessionId, turnId, {
             error:
               err instanceof Error
@@ -679,6 +766,10 @@ export default function ResearchWorkspacePage() {
           setInspectorOpen(true);
         }
       } catch (err) {
+        if (handleAuthGateError(err)) {
+          updateTurnInSession(sessionId, turnId, { isLoading: false });
+          return;
+        }
         updateTurnInSession(sessionId, turnId, {
           error:
             err instanceof Error
@@ -690,7 +781,7 @@ export default function ResearchWorkspacePage() {
         });
       }
     },
-    [activeSession, autoOpenInspector, updateTurnInSession]
+    [activeSession, autoOpenInspector, checkCanQuery, handleAuthGateError, updateTurnInSession]
   );
 
   const sidebarSessions: SidebarSessionItem[] = useMemo(
@@ -886,6 +977,37 @@ export default function ResearchWorkspacePage() {
             </button>
           )}
         </div>
+
+        {/* Subtle Guest Preview / Signed-Out Status Line */}
+        {authReady && !isAuthenticated && (loggedOutFlag || guestUsed > 0) && (
+          <div className="px-4 sm:px-6 pt-2 flex justify-center">
+            <div className="max-w-3xl w-full flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/30 text-[11.5px] text-[var(--text-secondary)]">
+              <span className="truncate">
+                {loggedOutFlag
+                  ? "Signed out — log in again to continue using SAMVAD."
+                  : guestUsed >= GUEST_QUERY_LIMIT
+                  ? "You've used your 2 free preview queries."
+                  : `${GUEST_QUERY_LIMIT - guestUsed} of ${GUEST_QUERY_LIMIT} free preview queries remaining.`}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  openAuthModal(
+                    loggedOutFlag ? "login" : "signup",
+                    loggedOutFlag
+                      ? GUEST_MESSAGES.loggedOut
+                      : guestUsed >= GUEST_QUERY_LIMIT
+                      ? GUEST_MESSAGES.trialExhausted
+                      : "Create a free account for full access, document uploads, and BYOK."
+                  )
+                }
+                className="shrink-0 font-semibold text-[var(--accent)] hover:text-[var(--accent-hover)] underline underline-offset-2 cursor-pointer"
+              >
+                {loggedOutFlag ? "Log in" : "Sign up free"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Query Composer */}
         <QueryComposer

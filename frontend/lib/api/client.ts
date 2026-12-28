@@ -21,8 +21,18 @@ import type {
   RetrieverStrategy,
 } from "@/types/api";
 import { getByokHeaders } from "@/lib/byok";
+import { isExplicitlyLoggedOut, syncGuestRemainingFromHeader } from "@/lib/guest";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+function hasAuthToken(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(localStorage.getItem("samvad_auth_token"));
+  } catch {
+    return false;
+  }
+}
 
 export function getAuthHeaders(): Record<string, string> {
   if (typeof window === "undefined") return {};
@@ -31,6 +41,8 @@ export function getAuthHeaders(): Record<string, string> {
     const token = localStorage.getItem("samvad_auth_token");
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
+    } else if (isExplicitlyLoggedOut()) {
+      headers["X-Explicit-Logout"] = "true";
     }
     const storedUser = localStorage.getItem("samvad_auth_user");
     if (storedUser) {
@@ -67,7 +79,7 @@ export class ApiClientError extends Error {
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
   const authHeaders = getAuthHeaders();
-  const byokHeaders = getByokHeaders();
+  const byokHeaders = hasAuthToken() ? getByokHeaders() : {};
   let res: Response;
   try {
     res = await fetch(url, {
@@ -86,6 +98,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       "NETWORK_ERROR"
     );
   }
+
+  syncGuestRemainingFromHeader(res.headers.get("X-Guest-Queries-Remaining"));
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -200,7 +214,7 @@ export async function submitVoiceQuery(
   if (topK !== undefined) formData.append("top_k", String(topK));
 
   const authHeaders = getAuthHeaders();
-  const byokHeaders = getByokHeaders();
+  const byokHeaders = hasAuthToken() ? getByokHeaders() : {};
   const res = await fetch(`${API_BASE}/api/v1/voice/query`, {
     method: "POST",
     headers: {
@@ -209,6 +223,8 @@ export async function submitVoiceQuery(
     },
     body: formData,
   });
+
+  syncGuestRemainingFromHeader(res.headers.get("X-Guest-Queries-Remaining"));
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -227,7 +243,7 @@ export async function synthesizeSpeech(
   language?: string
 ): Promise<Blob> {
   const authHeaders = getAuthHeaders();
-  const byokHeaders = getByokHeaders();
+  const byokHeaders = hasAuthToken() ? getByokHeaders() : {};
   const res = await fetch(`${API_BASE}/api/v1/voice/speak`, {
     method: "POST",
     headers: {

@@ -262,6 +262,11 @@ class Settings(BaseSettings):
         gt=0,
         description="Maximum voice RAG queries per minute per free-tier user without BYOK",
     )
+    guest_max_free_queries: int = Field(
+        default=2,
+        ge=0,
+        description="Maximum total free preview queries allowed per unauthenticated guest IP before sign-in is required",
+    )
     session_max_age_days: int = Field(
         default=7,
         ge=1,

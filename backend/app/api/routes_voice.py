@@ -12,13 +12,20 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from app.api.routes_documents import get_request_user_id
+from app.api.routes_documents import (
+    get_optional_authenticated_user_id,
+    get_request_user_id,
+)
 from app.api.usage_limiter import (
+    EXPLICIT_LOGOUT_MESSAGE,
     build_usage_subject,
     extract_byok_overrides,
+    get_guest_client_key,
     get_usage_limiter,
+    is_explicit_logout_request,
 )
 from app.core.config import get_settings
+from app.core.errors import AuthenticationRequiredError
 from app.core.logging import current_request_id, sanitize_request_id
 from app.core.upload_validation import read_validated_audio_upload
 from app.api.routes_query import build_validated_byok_generator
@@ -44,10 +51,16 @@ async def speak_text(
     request: Request,
     payload: SpeakRequest,
     user_id: str = Depends(get_request_user_id),
+    auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),
 ) -> Response:
     """Convert text into natural speech audio using Sarvam AI Bulbul v3."""
     settings = get_settings()
-    _, sarvam_override = extract_byok_overrides(request)
+    if auth_user_id:
+        _, sarvam_override = extract_byok_overrides(request)
+    else:
+        sarvam_override = None
+        if is_explicit_logout_request(request):
+            raise AuthenticationRequiredError(EXPLICIT_LOGOUT_MESSAGE)
     get_usage_limiter().check_and_consume(
         "voice",
         build_usage_subject(request, user_id),
@@ -76,12 +89,14 @@ async def speak_text(
 )
 async def submit_voice_query(
     request: Request,
+    response: Response,
     audio: UploadFile = File(..., description="Audio file (WAV/WebM/OGG/MP3/FLAC/M4A)"),
     request_id: Optional[str] = Form(default=None),
     language: Optional[str] = Form(default=None),
     retriever_strategy: Optional[str] = Form(default=None),
     top_k: Optional[int] = Form(default=None),
     user_id: str = Depends(get_request_user_id),
+    auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),
 ) -> QueryResponse:
     """
     Submit an audio recording to the SAMVAD voice pipeline.
@@ -97,27 +112,38 @@ async def submit_voice_query(
     token = current_request_id.set(rid)
     try:
         settings = get_settings()
-        llm_override, sarvam_override = extract_byok_overrides(request)
-        gen_override = (
-            build_validated_byok_generator(settings, **llm_override)
-            if llm_override
-            else None
-        )
-        speech_override = (
-            SarvamSpeechProvider(api_key=sarvam_override) if sarvam_override else None
-        )
-        get_usage_limiter().check_and_consume(
-            "voice",
-            build_usage_subject(request, user_id),
-            has_byok=speech_override is not None,
-            settings=settings,
-            request_id=rid,
-        )
         audio_bytes = await read_validated_audio_upload(
             upload=audio,
             max_bytes=settings.max_audio_upload_bytes,
             request_id=rid,
         )
+        if auth_user_id:
+            llm_override, sarvam_override = extract_byok_overrides(request)
+            gen_override = (
+                build_validated_byok_generator(settings, **llm_override)
+                if llm_override
+                else None
+            )
+            speech_override = (
+                SarvamSpeechProvider(api_key=sarvam_override) if sarvam_override else None
+            )
+            get_usage_limiter().check_and_consume(
+                "voice",
+                build_usage_subject(request, user_id),
+                has_byok=speech_override is not None,
+                settings=settings,
+                request_id=rid,
+            )
+        else:
+            gen_override = None
+            speech_override = None
+            remaining = get_usage_limiter().check_and_consume_guest(
+                get_guest_client_key(request),
+                explicitly_logged_out=is_explicit_logout_request(request),
+                settings=settings,
+                request_id=rid,
+            )
+            response.headers["X-Guest-Queries-Remaining"] = str(remaining)
         orchestrator = get_orchestrator()
         return await orchestrator.run_voice_query(
             audio_data=audio_bytes,

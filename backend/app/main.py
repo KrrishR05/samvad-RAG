@@ -103,6 +103,11 @@ def create_app() -> FastAPI:
             "X-LLM-Model",
             "X-LLM-Base-URL",
             "X-Sarvam-API-Key",
+            "X-Explicit-Logout",
+        ],
+        expose_headers=[
+            "X-Request-ID",
+            "X-Guest-Queries-Remaining",
         ],
     )
 

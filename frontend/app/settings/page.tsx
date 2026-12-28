@@ -2,7 +2,8 @@
 
 import React, { startTransition, Suspense, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { getPipelineStatus, healthCheck, verifyByokCredentials } from "@/lib/api/client";
+import { ApiClientError, getPipelineStatus, healthCheck, verifyByokCredentials } from "@/lib/api/client";
+import { GUEST_MESSAGES } from "@/lib/guest";
 import type {
   HealthResponse,
   PipelineStatusResponse,
@@ -382,6 +383,10 @@ function SettingsContent() {
   };
 
   const handleSelectByokProvider = (provider: ByokProvider) => {
+    if (!isAuthenticated) {
+      openAuthModal("signup", GUEST_MESSAGES.byokRequired);
+      return;
+    }
     const meta = BYOK_PROVIDERS.find((p) => p.id === provider);
     updateByokDraft((prev) => ({
       ...prev,
@@ -392,6 +397,10 @@ function SettingsContent() {
   };
 
   const handleSwitchToDetectedProvider = (targetProvider: ByokProvider) => {
+    if (!isAuthenticated) {
+      openAuthModal("signup", GUEST_MESSAGES.byokRequired);
+      return;
+    }
     const meta = BYOK_PROVIDERS.find((p) => p.id === targetProvider);
     updateByokDraft((prev) => ({
       ...prev,
@@ -403,6 +412,10 @@ function SettingsContent() {
 
   const handleSaveByok = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      openAuthModal("signup", GUEST_MESSAGES.byokRequired);
+      return;
+    }
     setByokError(null);
     setByokVerifiedMsg(null);
 
@@ -443,6 +456,11 @@ function SettingsContent() {
         });
         verifiedMessage = res.message;
       } catch (err) {
+        if (err instanceof ApiClientError && (err.statusCode === 401 || err.code === "AUTH_REQUIRED")) {
+          openAuthModal("signup", err.message || GUEST_MESSAGES.byokRequired);
+          setByokVerifying(false);
+          return;
+        }
         setByokError(
           err instanceof Error
             ? err.message
@@ -1699,6 +1717,20 @@ function SettingsContent() {
                 </div>
 
                 <form onSubmit={handleSaveByok} className="p-5 sm:p-6 space-y-5">
+                  {authReady && !isAuthenticated && (
+                    <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                      <span className="text-[var(--text-primary)]">
+                        Sign up or log in to verify and connect your own API keys (BYOK).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal("signup", GUEST_MESSAGES.byokRequired)}
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer shrink-0"
+                      >
+                        Sign up / Log in
+                      </button>
+                    </div>
+                  )}
                   {/* Provider Selector Grid */}
                   <div>
                     <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2.5">

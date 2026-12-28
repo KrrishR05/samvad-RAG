@@ -11,7 +11,12 @@ from pydantic import BaseModel, Field
 
 from app.api.usage_limiter import extract_byok_overrides
 from app.core.config import get_settings
-from app.core.errors import InputValidationError, PayloadTooLargeError, RateLimitError
+from app.core.errors import (
+    AuthenticationRequiredError,
+    InputValidationError,
+    PayloadTooLargeError,
+    RateLimitError,
+)
 from app.core.logging import get_logger
 from app.generation.generator import create_generator_from_override
 from app.ingestion.store import DocumentRecord, DocumentStatus
@@ -23,21 +28,44 @@ logger = get_logger("api.documents")
 router = APIRouter(prefix="/api/v1", tags=["documents"])
 
 
+def get_optional_authenticated_user_id(
+    authorization: Optional[str] = Header(None),
+) -> Optional[str]:
+    """Return the authenticated user's ID from a valid Bearer token, or None for guests."""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+        if token:
+            try:
+                from app.core.auth_store import get_auth_store
+
+                store = get_auth_store()
+                user = store.get_user_from_token(token)
+                if user:
+                    return user.id
+            except Exception as exc:
+                logger.warning("Failed to resolve user from Bearer token: %s", exc)
+    return None
+
+
+def require_authenticated_user_id(
+    auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),
+) -> str:
+    """Require a valid authenticated session for protected actions (uploads, deletes, BYOK)."""
+    if not auth_user_id:
+        raise AuthenticationRequiredError(
+            "Please sign in or create an account to perform this action."
+        )
+    return auth_user_id
+
+
 def get_request_user_id(
     authorization: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
 ) -> str:
     """Resolve active user ID: Bearer token -> X-User-ID -> guest fallback."""
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization[7:].strip()
-        try:
-            from app.core.auth_store import get_auth_store
-            store = get_auth_store()
-            user = store.get_user_from_token(token)
-            if user:
-                return user.id
-        except Exception as exc:
-            logger.warning("Failed to resolve user from Bearer token: %s", exc)
+    auth_uid = get_optional_authenticated_user_id(authorization)
+    if auth_uid:
+        return auth_uid
     if x_user_id and x_user_id.strip():
         candidate = x_user_id.strip()
         if get_settings().environment.value != "production" or candidate.startswith("guest_"):
@@ -105,7 +133,7 @@ async def upload_document(
     chunk_strategy: ChunkStrategy = Form(default=ChunkStrategy.SLIDING_WINDOW),
     chunk_size: int = Form(default=800),
     chunk_overlap: int = Form(default=120),
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(require_authenticated_user_id),
 ) -> DocumentUploadResponse:
     runtime = get_runtime()
     if not file.filename:
@@ -170,7 +198,7 @@ async def list_documents(
 )
 async def delete_document(
     doc_id: str,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(require_authenticated_user_id),
 ) -> DocumentDeleteResponse:
     runtime = get_runtime()
     deleted, total_chunks = await runtime.delete_document(doc_id, user_id=user_id)
@@ -220,6 +248,7 @@ async def get_document_chunks(
 async def get_pipeline_status(
     request: Request,
     user_id: str = Depends(get_request_user_id),
+    auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),
 ) -> PipelineStatusResponse:
     runtime = get_runtime()
     settings = get_settings()
@@ -227,7 +256,10 @@ async def get_pipeline_status(
     indexed_docs = sum(1 for doc in user_docs if doc.status == DocumentStatus.INDEXED)
     total_user_chunks = sum(doc.chunk_count for doc in user_docs if doc.status == DocumentStatus.INDEXED)
     orch = runtime.orchestrator
-    llm_override, sarvam_override = extract_byok_overrides(request)
+    if auth_user_id:
+        llm_override, sarvam_override = extract_byok_overrides(request)
+    else:
+        llm_override, sarvam_override = None, None
     override_gen = (
         create_generator_from_override(settings, **llm_override)
         if llm_override

@@ -8,6 +8,7 @@ export function AuthModal() {
   const {
     isAuthModalOpen,
     authModalMode,
+    authModalReason,
     closeAuthModal,
     login,
     signup,
@@ -217,10 +218,15 @@ export function AuthModal() {
         {/* Title & Subtitle (Exact ChatGPT styling from screenshot) */}
         <div className="text-center mb-6 pt-1">
           <h2 className="font-display font-bold text-2xl tracking-tight text-[var(--text-primary)]">
-            Log in or sign up
+            {authModalReason
+              ? authModalMode === "signup"
+                ? "Sign up to continue"
+                : "Log in to continue"
+              : "Log in or sign up"}
           </h2>
           <p className="text-[13px] text-[var(--text-secondary)] mt-1.5 leading-relaxed max-w-[320px] mx-auto">
-            You&apos;ll get smarter responses and can upload files, images, and more.
+            {authModalReason ||
+              "Sign in to save your research, upload documents, and connect your own API keys."}
           </p>
         </div>
 

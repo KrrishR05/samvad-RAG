@@ -103,7 +103,10 @@ async def test_waitlist_list_and_csv_export(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_byok_verify_rejects_missing_key():
+    from app.api.routes_documents import require_authenticated_user_id
+
     app = create_app()
+    app.dependency_overrides[require_authenticated_user_id] = lambda: "usr_byok_test"
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         resp = await client.post(
@@ -111,6 +114,96 @@ async def test_byok_verify_rejects_missing_key():
             json={"provider": "openai", "api_key": "", "model": "gpt-4o-mini"},
         )
         assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_guest_two_query_limit_logout_and_auth_required_gates(monkeypatch):
+    from fastapi import FastAPI
+    from app.api.routes_documents import router as docs_router
+    from app.api.routes_query import router as query_router
+    from app.api.routes_voice import router as voice_router
+    from app.api.usage_limiter import UsageLimiter
+    from app.core.errors import register_exception_handlers
+
+    limiter = UsageLimiter()
+    monkeypatch.setattr("app.api.routes_query.get_usage_limiter", lambda: limiter)
+    monkeypatch.setattr("app.api.routes_voice.get_usage_limiter", lambda: limiter)
+
+    class _DummyOrch:
+        async def run_text_query(self, **kwargs):
+            from app.schemas.response import QueryResponse, QueryStatus
+            return QueryResponse(request_id="r1", status=QueryStatus.COMPLETED, answer="ok", grounded=True)
+
+        async def run_voice_query(self, **kwargs):
+            from app.schemas.response import QueryResponse, QueryStatus
+            return QueryResponse(request_id="r2", status=QueryStatus.COMPLETED, answer="ok", transcript="hi", grounded=True)
+
+    monkeypatch.setattr("app.api.routes_query.get_orchestrator", lambda: _DummyOrch())
+    monkeypatch.setattr("app.api.routes_voice.get_orchestrator", lambda: _DummyOrch())
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.include_router(docs_router)
+    app.include_router(query_router)
+    app.include_router(voice_router)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Guest cannot upload, delete, or verify BYOK without signing in
+        r_up = await client.post(
+            "/api/v1/documents",
+            files={"file": ("note.txt", b"hello", "text/plain")},
+        )
+        assert r_up.status_code == 401
+        assert r_up.json()["error"]["code"] == "AUTH_REQUIRED"
+
+        r_del = await client.delete("/api/v1/documents/doc-123")
+        assert r_del.status_code == 401
+
+        r_byok = await client.post(
+            "/api/v1/byok/verify",
+            json={"provider": "openai", "api_key": "sk-test", "model": "gpt-4o-mini"},
+        )
+        assert r_byok.status_code == 401
+
+        # Explicitly logged-out user gets blocked on query, voice, and TTS immediately
+        r_out_q = await client.post(
+            "/api/v1/query",
+            headers={"X-Explicit-Logout": "true"},
+            json={"query": "hello"},
+        )
+        assert r_out_q.status_code == 401
+        assert r_out_q.json()["error"]["code"] == "AUTH_REQUIRED"
+
+        r_out_tts = await client.post(
+            "/api/v1/voice/speak",
+            headers={"X-Explicit-Logout": "true"},
+            json={"text": "hello"},
+        )
+        assert r_out_tts.status_code == 401
+
+        # Fresh guest gets exactly 2 preview queries (text + voice combined); BYOK headers ignored
+        byok_attempt = {
+            "X-LLM-Provider": "openai",
+            "X-LLM-API-Key": "sk-fake",
+            "X-Forwarded-For": "203.0.113.10",
+        }
+        q1 = await client.post("/api/v1/query", headers=byok_attempt, json={"query": "one"})
+        assert q1.status_code == 200
+        assert q1.headers.get("x-guest-queries-remaining") == "1"
+
+        q2 = await client.post(
+            "/api/v1/voice/query",
+            headers=byok_attempt,
+            files={"audio": ("clip.wav", b"RIFF$\x00\x00\x00WAVEfmt ", "audio/wav")},
+        )
+        assert q2.status_code == 200
+        assert q2.headers.get("x-guest-queries-remaining") == "0"
+
+        # 3rd query blocked with 401 AUTH_REQUIRED even with BYOK headers
+        q3 = await client.post("/api/v1/query", headers=byok_attempt, json={"query": "three"})
+        assert q3.status_code == 401
+        assert q3.json()["error"]["code"] == "AUTH_REQUIRED"
 
 
 def test_extract_byok_overrides_allows_keyless_local_providers():
@@ -173,10 +266,12 @@ def test_generator_normalizes_urls_and_gemini_prefix_and_disables_byok_fallback(
 async def test_byok_verify_validates_models_404_429_and_sarvam(monkeypatch):
     import httpx
     from fastapi import FastAPI
+    from app.api.routes_documents import require_authenticated_user_id
     from app.api.routes_query import router as query_router
 
     app = FastAPI()
     app.include_router(query_router)
+    app.dependency_overrides[require_authenticated_user_id] = lambda: "usr_byok_test"
 
     class _FakeResp:
         def __init__(self, status_code: int, payload=None):
@@ -291,7 +386,10 @@ async def test_byok_verify_validates_models_404_429_and_sarvam(monkeypatch):
 @pytest.mark.asyncio
 async def test_stream_query_forwards_byok_generator_override(monkeypatch):
     from fastapi import FastAPI
-    from app.api.routes_documents import get_request_user_id
+    from app.api.routes_documents import (
+        get_optional_authenticated_user_id,
+        get_request_user_id,
+    )
     from app.api.routes_query import router as query_router
 
     captured = {}
@@ -306,6 +404,7 @@ async def test_stream_query_forwards_byok_generator_override(monkeypatch):
     app = FastAPI()
     app.include_router(query_router)
     app.dependency_overrides[get_request_user_id] = lambda: "usr_byok_test"
+    app.dependency_overrides[get_optional_authenticated_user_id] = lambda: "usr_byok_test"
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -329,7 +428,11 @@ async def test_stream_query_forwards_byok_generator_override(monkeypatch):
 @pytest.mark.asyncio
 async def test_production_ssrf_guard_blocks_query_byok_bypass(monkeypatch):
     from fastapi import FastAPI
-    from app.api.routes_documents import get_request_user_id
+    from app.api.routes_documents import (
+        get_optional_authenticated_user_id,
+        get_request_user_id,
+        require_authenticated_user_id,
+    )
     from app.api.routes_query import router as query_router
     from app.api.routes_voice import router as voice_router
 
@@ -344,6 +447,8 @@ async def test_production_ssrf_guard_blocks_query_byok_bypass(monkeypatch):
     app.include_router(query_router)
     app.include_router(voice_router)
     app.dependency_overrides[get_request_user_id] = lambda: "usr_ssrf_test"
+    app.dependency_overrides[get_optional_authenticated_user_id] = lambda: "usr_ssrf_test"
+    app.dependency_overrides[require_authenticated_user_id] = lambda: "usr_ssrf_test"
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

@@ -9,6 +9,11 @@ from typing import Optional, Sequence
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.routes_documents import (
+    get_optional_authenticated_user_id,
+    get_request_user_id,
+    require_authenticated_user_id,
+)
 from app.analytics.metrics import MetricsStore
 from app.core.config import Settings
 from app.main import create_app
@@ -47,7 +52,13 @@ def isolated_client(tmp_path):
         generator=_FakeLLM(),
     )
     set_runtime(runtime)
+    import uuid
+
+    test_uid = f"usr_doc_test_{uuid.uuid4().hex[:8]}"
     app = create_app()
+    app.dependency_overrides[require_authenticated_user_id] = lambda: test_uid
+    app.dependency_overrides[get_request_user_id] = lambda: test_uid
+    app.dependency_overrides[get_optional_authenticated_user_id] = lambda: test_uid
     with TestClient(app) as client:
         yield client
     set_runtime(None)

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  ApiClientError,
   getAnalyticsSummary,
   getLatencyStats,
   getRecentAnalyticsRecords,
@@ -16,6 +17,13 @@ import type {
 import { AppShell } from "@/components/layout/AppShell";
 import { AnalyticsIcon, RefreshIcon } from "@/components/ui/Icons";
 import { useAuth } from "@/context/AuthContext";
+import {
+  GUEST_MESSAGES,
+  GUEST_QUERY_LIMIT,
+  getGuestQueriesUsed,
+  isExplicitlyLoggedOut,
+  setGuestQueriesUsed,
+} from "@/lib/guest";
 
 function safeFormatMs(val: unknown, decimals = 1, fallback = "—"): string {
   if (val == null) return fallback;
@@ -59,7 +67,7 @@ function StatBox({
 }
 
 export default function AnalyticsPage() {
-  const { user } = useAuth();
+  const { user, isAuthenticated, openAuthModal } = useAuth();
   const activeUserId = user?.id ?? null;
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
   const [latency, setLatency] = useState<LatencyStatsResponse | null>(null);
@@ -115,6 +123,16 @@ export default function AnalyticsPage() {
 
   // Run Benchmark Probe
   const handleRunBenchmark = async () => {
+    if (!isAuthenticated) {
+      if (isExplicitlyLoggedOut()) {
+        openAuthModal("login", GUEST_MESSAGES.loggedOut);
+        return;
+      }
+      if (getGuestQueriesUsed() >= GUEST_QUERY_LIMIT) {
+        openAuthModal("signup", GUEST_MESSAGES.trialExhausted);
+        return;
+      }
+    }
     setRunningBenchmark(true);
     setBenchmarkNotice(null);
     try {
@@ -136,6 +154,15 @@ export default function AnalyticsPage() {
       await loadAnalytics();
       setTimeout(() => setBenchmarkNotice(null), 6000);
     } catch (err) {
+      if (err instanceof ApiClientError && (err.statusCode === 401 || err.code === "AUTH_REQUIRED")) {
+        const isLogout = isExplicitlyLoggedOut();
+        if (!isLogout) setGuestQueriesUsed(GUEST_QUERY_LIMIT);
+        openAuthModal(
+          isLogout ? "login" : "signup",
+          err.message || (isLogout ? GUEST_MESSAGES.loggedOut : GUEST_MESSAGES.trialExhausted)
+        );
+        return;
+      }
       setBenchmarkNotice(
         `Benchmark query failed: ${
           err instanceof Error ? err.message : "Unknown error"

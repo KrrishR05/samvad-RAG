@@ -16,7 +16,10 @@ import type {
   DocumentStatus,
 } from "@/types/api";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/context/AuthContext";
 import { useKnowledgeBase } from "@/context/KnowledgeBaseContext";
+import { ApiClientError } from "@/lib/api/client";
+import { GUEST_MESSAGES } from "@/lib/guest";
 import {
   AlertIcon,
   CheckIcon,
@@ -55,6 +58,7 @@ function formatDate(iso: string) {
 }
 
 export default function DocumentsPage() {
+  const { isReady: authReady, isAuthenticated, openAuthModal } = useAuth();
   const {
     documents,
     totalChunks,
@@ -115,8 +119,20 @@ export default function DocumentsPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const requireSignInForDocs = () => {
+    if (!isAuthenticated) {
+      openAuthModal("signup", GUEST_MESSAGES.uploadRequired);
+      return false;
+    }
+    return true;
+  };
+
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    if (!requireSignInForDocs()) {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     setUploading(true);
     setUploadNotice(null);
 
@@ -159,6 +175,10 @@ export default function DocumentsPage() {
         });
       }
     } catch (err) {
+      if (err instanceof ApiClientError && (err.statusCode === 401 || err.code === "AUTH_REQUIRED")) {
+        openAuthModal("signup", err.message || GUEST_MESSAGES.uploadRequired);
+        return;
+      }
       setUploadNotice({
         type: "error",
         text: err instanceof Error ? err.message : "Document upload failed.",
@@ -170,6 +190,7 @@ export default function DocumentsPage() {
   };
 
   const handleDelete = async (docId: string) => {
+    if (!requireSignInForDocs()) return;
     setDeletingId(docId);
     try {
       await removeDocFromKb(docId);
@@ -207,6 +228,7 @@ export default function DocumentsPage() {
   };
 
   const loadSampleDossier = async () => {
+    if (!requireSignInForDocs()) return;
     setUploading(true);
     setUploadNotice(null);
     try {
@@ -324,6 +346,20 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
 
           {/* Upload Dropzone & Ingestion Parameters */}
           <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-4 shadow-sm">
+            {authReady && !isAuthenticated && (
+              <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="text-[var(--text-primary)]">
+                  Sign up or log in to upload, index, and manage your documents.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal("signup", GUEST_MESSAGES.uploadRequired)}
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer shrink-0"
+                >
+                  Sign up / Log in
+                </button>
+              </div>
+            )}
             {/* Dropzone */}
             <div
               role="button"
@@ -339,10 +375,14 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
                 setDragging(false);
                 handleFiles(e.dataTransfer.files);
               }}
-              onClick={() => !uploading && fileInputRef.current?.click()}
+              onClick={() => {
+                if (!requireSignInForDocs()) return;
+                if (!uploading) fileInputRef.current?.click();
+              }}
               onKeyDown={(e) => {
                 if ((e.key === "Enter" || e.key === " ") && !uploading) {
                   e.preventDefault();
+                  if (!requireSignInForDocs()) return;
                   fileInputRef.current?.click();
                 }
               }}

@@ -65,7 +65,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAuthModalOpen: boolean;
   authModalMode: "login" | "signup";
-  openAuthModal: (mode?: "login" | "signup") => void;
+  authModalReason: string | null;
+  openAuthModal: (mode?: "login" | "signup", reason?: string) => void;
   closeAuthModal: () => void;
   login: (credentials: LoginPayload) => Promise<void>;
   signup: (credentials: SignupPayload) => Promise<{ requiresVerification: boolean; message: string }>;
@@ -86,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
+  const [authModalReason, setAuthModalReason] = useState<string | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     // Restore only a real persisted session from localStorage (never flash a default user)
@@ -141,13 +143,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const openAuthModal = (mode: "login" | "signup" = "login") => {
+  const openAuthModal = (mode: "login" | "signup" = "login", reason?: string) => {
     setAuthModalMode(mode);
+    setAuthModalReason(reason ?? null);
     setIsAuthModalOpen(true);
   };
 
   const closeAuthModal = () => {
     setIsAuthModalOpen(false);
+    setAuthModalReason(null);
   };
 
   const login = async (credentials: LoginPayload) => {
@@ -296,6 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         isAuthModalOpen,
         authModalMode,
+        authModalReason,
         openAuthModal,
         closeAuthModal,
         login,

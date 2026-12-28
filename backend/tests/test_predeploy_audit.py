@@ -160,7 +160,9 @@ def test_tts_and_stream_enforce_usage_limits(monkeypatch: pytest.MonkeyPatch):
     register_exception_handlers(isolated)
     isolated.include_router(voice_router)
     isolated.include_router(query_router)
+    from app.api.routes_documents import get_optional_authenticated_user_id, get_request_user_id
     isolated.dependency_overrides[get_request_user_id] = lambda: "guest_tts_test"
+    isolated.dependency_overrides[get_optional_authenticated_user_id] = lambda: "usr_tts_test"
     client = TestClient(isolated)
 
     # First TTS succeeds, second is blocked with 429
@@ -176,6 +178,7 @@ def test_tts_and_stream_enforce_usage_limits(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr("app.api.routes_query.get_orchestrator", lambda: _DummyOrchestrator())
     isolated.dependency_overrides[get_request_user_id] = lambda: "guest_sse_test"
+    isolated.dependency_overrides[get_optional_authenticated_user_id] = lambda: "usr_sse_test"
     s1 = client.post("/api/v1/query/stream", json={"query": "First allowed stream"})
     assert s1.status_code == 200
     assert s1.headers.get("x-accel-buffering") == "no"

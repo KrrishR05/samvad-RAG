@@ -88,6 +88,22 @@ class GenerationError(SamvadError):
         )
 
 
+class AuthenticationRequiredError(SamvadError):
+    """Raised when an action requires a signed-in SAMVAD account."""
+
+    def __init__(
+        self,
+        message: str = "Please sign in or create an account to continue using SAMVAD.",
+        request_id: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="AUTH_REQUIRED",
+            status_code=401,
+            request_id=request_id,
+        )
+
+
 class RateLimitError(SamvadError):
     """Raised when free-tier usage quota or upstream provider rate limits are reached."""
 

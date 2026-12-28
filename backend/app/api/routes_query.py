@@ -13,15 +13,21 @@ from typing import Optional
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.routes_documents import get_request_user_id
+from app.api.routes_documents import (
+    get_optional_authenticated_user_id,
+    get_request_user_id,
+    require_authenticated_user_id,
+)
 from app.api.usage_limiter import (
     build_usage_subject,
     extract_byok_overrides,
+    get_guest_client_key,
     get_usage_limiter,
+    is_explicit_logout_request,
 )
 from app.core.config import get_settings
 from app.core.logging import current_request_id, sanitize_request_id
@@ -178,7 +184,10 @@ async def _verify_sarvam_key(client: httpx.AsyncClient, sarvam_key: str) -> None
     "/byok/verify",
     summary="Verify a user's BYOK LLM provider, API key, model, and optional Sarvam key before saving",
 )
-async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, object]:
+async def verify_byok_credentials(
+    payload: ByokVerifyRequest,
+    _auth_user_id: str = Depends(require_authenticated_user_id),
+) -> dict[str, object]:
     """Perform a lightweight credential, model & reachability check without persisting anything."""
     settings = get_settings()
     clean_provider = (payload.provider or "").strip().lower()
@@ -300,8 +309,10 @@ async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, objec
 )
 async def submit_query(
     request: Request,
+    response: Response,
     body: QueryRequest,
     user_id: str = Depends(get_request_user_id),
+    auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),
 ) -> QueryResponse:
     """
     Submit a natural-language text query to the SAMVAD pipeline.
@@ -317,19 +328,29 @@ async def submit_query(
     token = current_request_id.set(rid)
     try:
         settings = get_settings()
-        llm_override, _ = extract_byok_overrides(request)
-        gen_override = (
-            build_validated_byok_generator(settings, **llm_override)
-            if llm_override
-            else None
-        )
-        get_usage_limiter().check_and_consume(
-            "text",
-            build_usage_subject(request, user_id),
-            has_byok=gen_override is not None,
-            settings=settings,
-            request_id=rid,
-        )
+        if auth_user_id:
+            llm_override, _ = extract_byok_overrides(request)
+            gen_override = (
+                build_validated_byok_generator(settings, **llm_override)
+                if llm_override
+                else None
+            )
+            get_usage_limiter().check_and_consume(
+                "text",
+                build_usage_subject(request, user_id),
+                has_byok=gen_override is not None,
+                settings=settings,
+                request_id=rid,
+            )
+        else:
+            gen_override = None
+            remaining = get_usage_limiter().check_and_consume_guest(
+                get_guest_client_key(request),
+                explicitly_logged_out=is_explicit_logout_request(request),
+                settings=settings,
+                request_id=rid,
+            )
+            response.headers["X-Guest-Queries-Remaining"] = str(remaining)
         orchestrator = get_orchestrator()
         return await orchestrator.run_text_query(
             query=body.query,
@@ -353,6 +374,7 @@ async def stream_query(
     request: Request,
     body: QueryRequest,
     user_id: str = Depends(get_request_user_id),
+    auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),
 ) -> StreamingResponse:
     """
     Stream query pipeline execution progress in real time via Server-Sent Events (SSE) (Phase 5 — M5.3).
@@ -364,19 +386,29 @@ async def stream_query(
         else getattr(request.state, "request_id", None) or sanitize_request_id(None)
     )
     settings = get_settings()
-    llm_override, _ = extract_byok_overrides(request)
-    gen_override = (
-        build_validated_byok_generator(settings, **llm_override)
-        if llm_override
-        else None
-    )
-    get_usage_limiter().check_and_consume(
-        "text",
-        build_usage_subject(request, user_id),
-        has_byok=gen_override is not None,
-        settings=settings,
-        request_id=rid,
-    )
+    guest_remaining: Optional[int] = None
+    if auth_user_id:
+        llm_override, _ = extract_byok_overrides(request)
+        gen_override = (
+            build_validated_byok_generator(settings, **llm_override)
+            if llm_override
+            else None
+        )
+        get_usage_limiter().check_and_consume(
+            "text",
+            build_usage_subject(request, user_id),
+            has_byok=gen_override is not None,
+            settings=settings,
+            request_id=rid,
+        )
+    else:
+        gen_override = None
+        guest_remaining = get_usage_limiter().check_and_consume_guest(
+            get_guest_client_key(request),
+            explicitly_logged_out=is_explicit_logout_request(request),
+            settings=settings,
+            request_id=rid,
+        )
 
     async def event_generator():
         token = current_request_id.set(rid)
@@ -398,13 +430,17 @@ async def stream_query(
         finally:
             current_request_id.reset(token)
 
+    stream_headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Request-ID": rid,
+    }
+    if guest_remaining is not None:
+        stream_headers["X-Guest-Queries-Remaining"] = str(guest_remaining)
+
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-            "X-Request-ID": rid,
-        },
+        headers=stream_headers,
     )

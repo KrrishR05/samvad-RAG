@@ -4,7 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { QueryResponse, RetrieverStrategy } from "@/types/api";
 import { AlertIcon, CheckIcon, CopyIcon, SamvadLogo, SpeakerIcon } from "@/components/ui/Icons";
-import { synthesizeSpeech } from "@/lib/api/client";
+import { ApiClientError, synthesizeSpeech } from "@/lib/api/client";
+import { useAuth } from "@/context/AuthContext";
+import { GUEST_MESSAGES, isExplicitlyLoggedOut } from "@/lib/guest";
 import { MarkdownAnswer } from "@/components/workspace/MarkdownAnswer";
 
 export interface ResearchTurn {
@@ -116,6 +118,7 @@ export function ResearchMessage({
   canRetry = true,
 }: ResearchMessageProps) {
   const [copied, setCopied] = useState(false);
+  const { isAuthenticated, openAuthModal } = useAuth();
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -140,6 +143,10 @@ export function ResearchMessage({
       return;
     }
     if (!resp?.answer) return;
+    if (!isAuthenticated && isExplicitlyLoggedOut()) {
+      openAuthModal("login", GUEST_MESSAGES.voiceRequired);
+      return;
+    }
     try {
       const answerKey = `${turn.language ?? "auto"}:${resp.answer}`;
       let url =
@@ -167,7 +174,11 @@ export function ResearchMessage({
       setIsPlayingAudio(true);
       await audio.play();
     } catch (err) {
-      console.error("TTS playback failed:", err);
+      if (err instanceof ApiClientError && (err.statusCode === 401 || err.code === "AUTH_REQUIRED")) {
+        openAuthModal("login", err.message || GUEST_MESSAGES.voiceRequired);
+      } else {
+        console.error("TTS playback failed:", err);
+      }
       setIsAudioLoading(false);
       setIsPlayingAudio(false);
     }
@@ -175,6 +186,10 @@ export function ResearchMessage({
 
   const handleCopy = async () => {
     if (!resp?.answer) return;
+    if (!isAuthenticated && isExplicitlyLoggedOut()) {
+      openAuthModal("login", GUEST_MESSAGES.voiceRequired);
+      return;
+    }
     try {
       const cleanText = formatAnswerForClipboard(resp.answer);
       await navigator.clipboard.writeText(cleanText);

@@ -196,6 +196,13 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
             created_by TEXT,
             created_at TEXT NOT NULL
         );
+
+        -- 5. Unauthenticated Guest Free-Preview Query Quota (survives server restarts)
+        CREATE TABLE IF NOT EXISTS guest_trial_usage (
+            client_key TEXT PRIMARY KEY,
+            query_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
         """
     )
 
@@ -217,7 +224,7 @@ def init_database_tables(db: DatabaseManager, force: bool = False) -> None:
 
     # Enable Row Level Security (RLS) on PostgreSQL for enterprise data isolation
     if db.is_postgres:
-        for table_name in ["documents", "chunks", "users", "sessions", "pro_waitlist", "analytics_records", "shared_sessions"]:
+        for table_name in ["documents", "chunks", "users", "sessions", "pro_waitlist", "analytics_records", "shared_sessions", "guest_trial_usage"]:
             try:
                 db.execute(f"ALTER TABLE public.{table_name} ENABLE ROW LEVEL SECURITY;")
             except Exception as exc:
