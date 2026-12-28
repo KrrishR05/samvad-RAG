@@ -57,7 +57,8 @@ SAMVAD_CANONICAL_CHUNK = ScoredChunk(
         "• Hybrid Retrieval: Combines dense vector semantic embeddings and sparse lexical Okapi BM25 keyword matching via Reciprocal Rank Fusion (RRF).\n"
         "• Retrieval Intelligence: Deterministic Indic script identification, query intensity detection ('deep' vs 'standard') for exhaustive document synthesis, lexical alignment reranking (with optional Gemini reranking), and Jaccard token context deduplication.\n"
         "• Knowledge Base & Ingestion: Multi-format parsing (PDF, DOCX, TXT, Markdown, HTML, and JSON) with SHA-256 chunk deduplication, provenance tracking, and persistent PostgreSQL (pgvector) storage.\n"
-        "• Trust & Transparency: Strict verifiable citation enforcement with bracketed source numbers, honest abstention when evidence is absent from the indexed knowledge base, and full stage-by-stage pipeline latency telemetry."
+        "• Trust & Transparency: Strict verifiable citation enforcement with bracketed source numbers, honest abstention when evidence is absent from the indexed knowledge base, and full stage-by-stage pipeline latency telemetry.\n"
+        "• Creator & Contact: SAMVAD is independently built by Krrish Raj. Connect with him on X (@KRaj_05: https://x.com/KRaj_05) or explore his work on GitHub (KrrishR05: https://github.com/KrrishR05)."
     ),
     retrieval_score=1.0,
     reranker_score=1.0,

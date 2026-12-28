@@ -108,5 +108,23 @@ def test_detect_intensity_and_samvad_query():
     res_samvad_hi = asyncio.run(analyzer.analyze("संवाद क्या है?"))
     assert res_samvad_hi.metadata["about_samvad"] is True
 
-    res_other = asyncio.run(analyzer.analyze("What is the capital of India?"))
-    assert res_other.metadata["about_samvad"] is False
+    # Creator / origin queries
+    for creator_q in (
+        "who built you",
+        "who made u",
+        "who is your creator",
+        "who developed this app",
+        "who is behind this",
+        "तुम्हें किसने बनाया",
+    ):
+        res_creator = asyncio.run(analyzer.analyze(creator_q))
+        assert res_creator.metadata["about_samvad"] is True, f"Expected match for: {creator_q}"
+
+    # Document-scoped "who" queries must not falsely trigger platform self-identity
+    for doc_q in (
+        "What is the capital of India?",
+        "Who is the author of this document?",
+        "Who is the founder of Acme Corp?",
+    ):
+        res_other = asyncio.run(analyzer.analyze(doc_q))
+        assert res_other.metadata["about_samvad"] is False, f"Unexpected match for: {doc_q}"
