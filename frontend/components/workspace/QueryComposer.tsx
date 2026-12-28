@@ -233,7 +233,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
               aria-label="Query language"
-              className="px-2 py-0.5 rounded-md text-[11px] font-mono-tech bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-border)] cursor-pointer"
+              className="px-2 py-1 sm:py-0.5 rounded-md text-base sm:text-[11px] font-mono-tech bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-border)] cursor-pointer"
             >
               {LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
@@ -247,7 +247,7 @@ export const QueryComposer = forwardRef<QueryComposerHandle, QueryComposerProps>
               value={topK}
               onChange={(e) => setTopK(Number(e.target.value))}
               aria-label="Passages count"
-              className="px-2 py-0.5 rounded-md text-[11px] font-mono-tech bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-border)] cursor-pointer"
+              className="px-2 py-1 sm:py-0.5 rounded-md text-base sm:text-[11px] font-mono-tech bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-border)] cursor-pointer"
             >
               <option value={3}>top-3</option>
               <option value={5}>top-5</option>

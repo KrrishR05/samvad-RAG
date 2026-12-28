@@ -6,8 +6,11 @@ Text-based query endpoint.
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 from typing import Optional
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -40,6 +43,52 @@ class ByokVerifyRequest(BaseModel):
     base_url: Optional[str] = Field(default="")
 
 
+def _validate_byok_base_url_for_prod(base_url: str) -> None:
+    """Block loopback, private, link-local, and cloud-metadata targets in production (SSRF guard)."""
+    parsed = urlparse(base_url)
+    if parsed.scheme not in ("https", "http"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Base URL must use http:// or https://.",
+        )
+    hostname = (parsed.hostname or "").strip().lower()
+    if not hostname:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Base URL hostname.",
+        )
+    if hostname in ("localhost", "metadata.google.internal") or hostname.endswith(".local"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Private or local Base URLs are not allowed in production.",
+        )
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not resolve Base URL hostname.",
+        ) from exc
+    for info in infos:
+        raw_ip = info[4][0]
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            continue
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Private, loopback, or metadata IP addresses are not allowed in production.",
+            )
+
+
 @router.post(
     "/byok/verify",
     summary="Verify a user's BYOK LLM provider, API key, and model before saving",
@@ -59,6 +108,9 @@ async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, objec
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Provider, API key (when required), and model name must all be filled.",
         )
+
+    if settings.environment.value == "production":
+        _validate_byok_base_url_for_prod(gen.base_url)
 
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:

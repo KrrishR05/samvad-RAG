@@ -179,3 +179,20 @@ def test_tts_and_stream_enforce_usage_limits(monkeypatch: pytest.MonkeyPatch):
     assert s1.headers.get("x-accel-buffering") == "no"
     s_blocked = client.post("/api/v1/query/stream", json={"query": "Should be limited"})
     assert s_blocked.status_code == 429
+
+
+def test_byok_verify_blocks_ssrf_targets_in_production():
+    from fastapi import HTTPException
+    from app.api.routes_query import _validate_byok_base_url_for_prod
+
+    for bad_url in (
+        "http://127.0.0.1:11434/v1",
+        "http://localhost:8000/v1",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/v1",
+        "http://192.168.1.1/v1",
+        "ftp://example.com/v1",
+    ):
+        with pytest.raises(HTTPException) as exc:
+            _validate_byok_base_url_for_prod(bad_url)
+        assert exc.value.status_code == 400
