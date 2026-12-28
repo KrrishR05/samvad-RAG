@@ -85,8 +85,11 @@ class GeminiSpeechProvider:
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 resp = await client.post(
-                    f"{self.base_url}/models/{self.model_name}:generateContent?key={self.api_key}",
-                    headers={"Content-Type": "application/json"},
+                    f"{self.base_url}/models/{self.model_name}:generateContent",
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": self.api_key,
+                    },
                     json=payload,
                 )
                 resp.raise_for_status()

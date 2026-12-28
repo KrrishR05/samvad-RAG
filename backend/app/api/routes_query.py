@@ -41,6 +41,7 @@ class ByokVerifyRequest(BaseModel):
     api_key: Optional[str] = Field(default="")
     model: Optional[str] = Field(default="")
     base_url: Optional[str] = Field(default="")
+    sarvam_api_key: Optional[str] = Field(default="")
 
 
 def _validate_byok_base_url_for_prod(base_url: str) -> None:
@@ -89,14 +90,120 @@ def _validate_byok_base_url_for_prod(base_url: str) -> None:
             )
 
 
+def build_validated_byok_generator(
+    settings,
+    *,
+    provider: str,
+    api_key: Optional[str] = None,
+    model: str = "",
+    base_url: str = "",
+):
+    """Build a per-request BYOK generator and enforce scheme + production SSRF checks."""
+    gen = create_generator_from_override(
+        settings,
+        provider=provider,
+        api_key=api_key,
+        model=model or "",
+        base_url=base_url or "",
+    )
+    if gen is None:
+        return None
+    parsed = urlparse(gen.base_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Base URL must be a valid http:// or https:// URL.",
+        )
+    if settings.environment.value == "production":
+        _validate_byok_base_url_for_prod(gen.base_url)
+    return gen
+
+
+def _extract_model_ids(payload: object) -> list[str]:
+    """Extract model IDs from an OpenAI-compatible `/models` JSON response."""
+    if not isinstance(payload, dict):
+        return []
+    raw_list = payload.get("data")
+    if not isinstance(raw_list, list):
+        return []
+    ids: list[str] = []
+    for entry in raw_list:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            ids.append(entry["id"].strip())
+    return ids
+
+
+def _model_matches_list(provider: str, target_model: str, available_models: list[str]) -> bool:
+    """Return True when target_model is present in the provider's returned model list."""
+    target = target_model.strip().lower()
+    available_lower = {m.lower() for m in available_models if m}
+    if target in available_lower:
+        return True
+    if provider == "ollama" and ":" not in target and f"{target}:latest" in available_lower:
+        return True
+    return False
+
+
+async def _verify_sarvam_key(client: httpx.AsyncClient, sarvam_key: str) -> None:
+    """Zero-credit Sarvam AI authentication check using the read-only dictionary list endpoint."""
+    try:
+        resp = await client.get(
+            "https://api.sarvam.ai/text-to-speech/pronunciation-dictionary",
+            headers={"api-subscription-key": sarvam_key},
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach Sarvam AI endpoint ({exc}). Please try again.",
+        ) from exc
+
+    if resp.status_code in (401, 403):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Sarvam AI API key. Please check your subscription key.",
+        )
+    if resp.status_code == 429:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Sarvam AI key was recognized, but rate limit or quota is exceeded right now.",
+        )
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Sarvam AI returned HTTP {resp.status_code}. Please verify your API key.",
+        )
+
+
 @router.post(
     "/byok/verify",
-    summary="Verify a user's BYOK LLM provider, API key, and model before saving",
+    summary="Verify a user's BYOK LLM provider, API key, model, and optional Sarvam key before saving",
 )
 async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, object]:
-    """Perform a lightweight credential & reachability check without persisting anything."""
+    """Perform a lightweight credential, model & reachability check without persisting anything."""
     settings = get_settings()
-    gen = create_generator_from_override(
+    clean_provider = (payload.provider or "").strip().lower()
+    clean_sarvam_key = (payload.sarvam_api_key or "").strip()
+
+    if clean_provider == "default":
+        if not clean_sarvam_key:
+            return {
+                "valid": True,
+                "provider": "default",
+                "model": "",
+                "sarvam_valid": None,
+                "message": "Using SAMVAD Free tier defaults.",
+            }
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await _verify_sarvam_key(client, clean_sarvam_key)
+        return {
+            "valid": True,
+            "provider": "default",
+            "model": "",
+            "sarvam_valid": True,
+            "message": "Verified Sarvam AI voice key. Using SAMVAD Free tier for LLM.",
+        }
+
+    gen = build_validated_byok_generator(
         settings,
         provider=payload.provider,
         api_key=payload.api_key,
@@ -109,11 +216,8 @@ async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, objec
             detail="Provider, API key (when required), and model name must all be filled.",
         )
 
-    if settings.environment.value == "production":
-        _validate_byok_base_url_for_prod(gen.base_url)
-
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=10.0) as client:
             if isinstance(gen, GeminiGenerator):
                 resp = await client.get(
                     f"{gen.base_url}/models/{gen.model_name}",
@@ -130,16 +234,45 @@ async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, objec
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail=f"Invalid API key for '{gen.provider_name}'. Please verify you copied the right key.",
                 )
-            if resp.status_code == 404 and isinstance(gen, GeminiGenerator):
+            if resp.status_code == 429:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"API key for '{gen.provider_name}' was recognized, but rate limit or quota is exhausted (HTTP 429).",
+                )
+            if resp.status_code == 404:
+                if isinstance(gen, GeminiGenerator):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Model '{gen.model_name}' was not found on Google Gemini.",
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Model '{gen.model_name}' was not found on Google Gemini.",
+                    detail=f"Models endpoint not found at '{gen.base_url}/models' (HTTP 404). Make sure Base URL ends with /v1.",
                 )
-            if resp.status_code >= 400 and resp.status_code != 404:
+            if resp.status_code >= 400:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Provider '{gen.provider_name}' returned HTTP {resp.status_code}. Check your key and model.",
+                    detail=f"Provider '{gen.provider_name}' returned HTTP {resp.status_code}. Check your key, Base URL, and model.",
                 )
+
+            if not isinstance(gen, GeminiGenerator):
+                try:
+                    model_ids = _extract_model_ids(resp.json())
+                except ValueError:
+                    model_ids = []
+                if model_ids and not _model_matches_list(gen.provider_name, gen.model_name, model_ids):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Connected to '{gen.provider_name}', but model '{gen.model_name}' "
+                            "is not available for this key/endpoint."
+                        ),
+                    )
+
+            sarvam_valid: Optional[bool] = None
+            if clean_sarvam_key:
+                await _verify_sarvam_key(client, clean_sarvam_key)
+                sarvam_valid = True
     except HTTPException:
         raise
     except httpx.HTTPError as exc:
@@ -148,11 +281,15 @@ async def verify_byok_credentials(payload: ByokVerifyRequest) -> dict[str, objec
             detail=f"Could not reach {gen.provider_name} endpoint ({exc}). Verify Base URL and network access.",
         ) from exc
 
+    msg = f"Verified connection to {gen.provider_name} ({gen.model_name})."
+    if sarvam_valid:
+        msg += " Sarvam AI voice key also verified."
     return {
         "valid": True,
         "provider": gen.provider_name,
         "model": gen.model_name,
-        "message": f"Verified connection to {gen.provider_name} ({gen.model_name}).",
+        "sarvam_valid": sarvam_valid,
+        "message": msg,
     }
 
 
@@ -182,7 +319,7 @@ async def submit_query(
         settings = get_settings()
         llm_override, _ = extract_byok_overrides(request)
         gen_override = (
-            create_generator_from_override(settings, **llm_override)
+            build_validated_byok_generator(settings, **llm_override)
             if llm_override
             else None
         )
@@ -229,7 +366,7 @@ async def stream_query(
     settings = get_settings()
     llm_override, _ = extract_byok_overrides(request)
     gen_override = (
-        create_generator_from_override(settings, **llm_override)
+        build_validated_byok_generator(settings, **llm_override)
         if llm_override
         else None
     )
@@ -252,6 +389,8 @@ async def stream_query(
                 retriever_strategy=body.retriever_strategy,
                 top_k=body.top_k,
                 user_id=user_id,
+                history=body.history,
+                generator_override=gen_override,
             ):
                 event_name = evt.get("event", "message")
                 data_str = json.dumps(evt, ensure_ascii=False)

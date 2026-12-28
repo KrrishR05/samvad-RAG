@@ -119,7 +119,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
-  const { user, openAuthModal } = useAuth();
+  const { user, isReady: authReady, openAuthModal } = useAuth();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -719,7 +719,7 @@ export function AppShell({
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {headerActions}
-            {!user && (
+            {authReady && !user && (
               <div suppressHydrationWarning className="flex items-center gap-1.5 sm:gap-2 ml-0.5 sm:ml-1">
                 <button
                   type="button"

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { startTransition, Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getPipelineStatus, healthCheck, verifyByokCredentials } from "@/lib/api/client";
 import type {
   HealthResponse,
@@ -16,7 +16,7 @@ import {
   BYOK_PROVIDERS,
   clearByokConfig,
   DEFAULT_BYOK_CONFIG,
-  detectKeyProviderMismatch,
+  detectKeyMismatchInfo,
   hasActiveByokLlm,
   loadByokConfig,
   resolveActiveLlmDisplay,
@@ -39,10 +39,24 @@ export default function SettingsPage() {
 
 function SettingsContent() {
   const { theme, setTheme } = useTheme();
-  const { user, token, isAuthenticated, openAuthModal, logout, updateProfile, setPassword, deleteAccount } = useAuth();
+  const { user, token, isReady: authReady, isAuthenticated, openAuthModal, logout, updateProfile, setPassword, deleteAccount } = useAuth();
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    const tabParam = searchParams.get("tab") as SettingsTab | null;
+    return tabParam && ["general", "account", "plan", "diagnostics"].includes(tabParam)
+      ? tabParam
+      : "general";
+  });
+
+  const handleTabChange = (tab: SettingsTab) => {
+    setActiveTab(tab);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", tab);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [status, setStatus] = useState<PipelineStatusResponse | null>(null);
   const [defaultStrategy, setDefaultStrategy] = useState<RetrieverStrategy>("hybrid");
@@ -85,6 +99,7 @@ function SettingsContent() {
   const [showSarvamKey, setShowSarvamKey] = useState(false);
   const [byokNotice, setByokNotice] = useState<"saved" | "reset" | null>(null);
   const [byokError, setByokError] = useState<string | null>(null);
+  const [byokVerifiedMsg, setByokVerifiedMsg] = useState<string | null>(null);
   const [byokVerifying, setByokVerifying] = useState(false);
 
   useEffect(() => {
@@ -336,8 +351,10 @@ function SettingsContent() {
   const selectedByokMeta =
     BYOK_PROVIDERS.find((p) => p.id === byok.provider) ?? BYOK_PROVIDERS[0];
   const isByokActive = hasActiveByokLlm(savedByokSnapshot);
+  const isSarvamByokActive = savedByokSnapshot.sarvamApiKey.trim().length > 0;
   const activeLlmDisplay = resolveActiveLlmDisplay(status, savedByokSnapshot);
-  const mismatchProviderId = detectKeyProviderMismatch(byok.provider, byok.apiKey);
+  const mismatchInfo = detectKeyMismatchInfo(byok.provider, byok.apiKey);
+  const mismatchProviderId = mismatchInfo?.switchTo ?? null;
   const mismatchMeta = mismatchProviderId
     ? BYOK_PROVIDERS.find((p) => p.id === mismatchProviderId) ?? null
     : null;
@@ -346,16 +363,27 @@ function SettingsContent() {
     selectedByokMeta.requiresKey &&
     !byok.apiKey.trim();
   const missingModel = byok.provider !== "default" && !byok.model.trim();
+  const byokDirty =
+    byok.provider !== savedByokSnapshot.provider ||
+    byok.apiKey.trim() !== savedByokSnapshot.apiKey.trim() ||
+    byok.model.trim() !== savedByokSnapshot.model.trim() ||
+    byok.baseUrl.trim() !== savedByokSnapshot.baseUrl.trim() ||
+    byok.sarvamApiKey.trim() !== savedByokSnapshot.sarvamApiKey.trim();
   const canSaveByok =
     !byokVerifying &&
     !missingRequiredKey &&
     !missingModel &&
-    !mismatchProviderId;
+    !mismatchInfo;
+
+  const updateByokDraft = (updater: (prev: ByokConfig) => ByokConfig) => {
+    setByokError(null);
+    setByokVerifiedMsg(null);
+    setByok(updater);
+  };
 
   const handleSelectByokProvider = (provider: ByokProvider) => {
     const meta = BYOK_PROVIDERS.find((p) => p.id === provider);
-    setByokError(null);
-    setByok((prev) => ({
+    updateByokDraft((prev) => ({
       ...prev,
       provider,
       model: meta?.defaultModel ?? "",
@@ -365,8 +393,7 @@ function SettingsContent() {
 
   const handleSwitchToDetectedProvider = (targetProvider: ByokProvider) => {
     const meta = BYOK_PROVIDERS.find((p) => p.id === targetProvider);
-    setByokError(null);
-    setByok((prev) => ({
+    updateByokDraft((prev) => ({
       ...prev,
       provider: targetProvider,
       model: meta?.defaultModel ?? "",
@@ -377,14 +404,16 @@ function SettingsContent() {
   const handleSaveByok = async (e: React.FormEvent) => {
     e.preventDefault();
     setByokError(null);
+    setByokVerifiedMsg(null);
 
     if (missingRequiredKey) {
       setByokError(`Please enter your ${selectedByokMeta.label} API key before saving.`);
       return;
     }
-    if (mismatchProviderId && mismatchMeta) {
+    if (mismatchInfo) {
       setByokError(
-        `API key mismatch: this looks like a ${mismatchMeta.label} key, not ${selectedByokMeta.label}.`
+        mismatchInfo.reason ||
+          `API key mismatch: this looks like a ${mismatchInfo.label} key, not ${selectedByokMeta.label}.`
       );
       return;
     }
@@ -401,15 +430,18 @@ function SettingsContent() {
       sarvamApiKey: byok.sarvamApiKey.trim(),
     };
 
-    if (cleaned.provider !== "default") {
+    let verifiedMessage: string | null = null;
+    if (cleaned.provider !== "default" || cleaned.sarvamApiKey.length > 0) {
       setByokVerifying(true);
       try {
-        await verifyByokCredentials({
+        const res = await verifyByokCredentials({
           provider: cleaned.provider,
           api_key: cleaned.apiKey,
           model: cleaned.model,
           base_url: cleaned.baseUrl,
+          sarvam_api_key: cleaned.sarvamApiKey,
         });
+        verifiedMessage = res.message;
       } catch (err) {
         setByokError(
           err instanceof Error
@@ -425,6 +457,7 @@ function SettingsContent() {
     saveByokConfig(cleaned);
     setByok(cleaned);
     setSavedByokSnapshot(cleaned);
+    setByokVerifiedMsg(verifiedMessage);
     setByokNotice("saved");
     setTimeout(() => setByokNotice(null), 2500);
   };
@@ -432,6 +465,7 @@ function SettingsContent() {
   const handleResetByok = () => {
     clearByokConfig();
     setByokError(null);
+    setByokVerifiedMsg(null);
     setByok({ ...DEFAULT_BYOK_CONFIG });
     setSavedByokSnapshot({ ...DEFAULT_BYOK_CONFIG });
     setByokNotice("reset");
@@ -480,7 +514,7 @@ function SettingsContent() {
           <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] pb-2 overflow-x-auto">
             <button
               type="button"
-              onClick={() => setActiveTab("general")}
+              onClick={() => handleTabChange("general")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                 activeTab === "general"
                   ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-semibold"
@@ -491,7 +525,7 @@ function SettingsContent() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("account")}
+              onClick={() => handleTabChange("account")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                 activeTab === "account"
                   ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-semibold"
@@ -502,7 +536,7 @@ function SettingsContent() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("plan")}
+              onClick={() => handleTabChange("plan")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                 activeTab === "plan"
                   ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-semibold"
@@ -513,7 +547,7 @@ function SettingsContent() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("diagnostics")}
+              onClick={() => handleTabChange("diagnostics")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                 activeTab === "diagnostics"
                   ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)] font-semibold"
@@ -694,7 +728,21 @@ function SettingsContent() {
                   </div>
                 </div>
 
-                {user ? (
+                {!authReady ? (
+                  <div className="p-5 sm:p-6 space-y-5" aria-busy="true" aria-label="Loading account">
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 p-4 sm:p-5 flex items-center gap-4">
+                      <div className="w-14 h-14 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0" />
+                      <div className="space-y-2 flex-1">
+                        <div className="h-4 w-36 rounded bg-[var(--bg-surface)]" />
+                        <div className="h-3 w-48 rounded bg-[var(--bg-surface)]" />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      <div className="lg:col-span-7 h-10 rounded-xl bg-[var(--bg-surface)]" />
+                      <div className="lg:col-span-5 h-10 rounded-xl bg-[var(--bg-surface)]" />
+                    </div>
+                  </div>
+                ) : user ? (
                   <div className="p-5 sm:p-6 space-y-6">
                     {/* Identity Banner */}
                     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/55 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
@@ -1616,26 +1664,35 @@ function SettingsContent() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    {byokDirty && (
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-mono-tech px-2.5 py-1 rounded-full bg-[var(--status-warning-soft)] text-[var(--status-warning)] border border-[var(--status-warning)]/30">
+                        Unsaved changes
+                      </span>
+                    )}
                     {byokNotice && (
                       <span className="inline-flex items-center gap-1 text-[10.5px] font-mono-tech px-2.5 py-1 rounded-full bg-[var(--status-success-soft)] text-[var(--status-success)] border border-[var(--status-success)]/30">
                         <CheckCircleIcon className="w-3 h-3" />
-                        {byokNotice === "saved" ? "Saved" : "Reset"}
+                        {byokNotice === "saved" ? "Verified & Saved" : "Reset"}
                       </span>
                     )}
                     <span
                       className={`inline-flex items-center gap-1.5 text-[10.5px] font-mono-tech px-2.5 py-1 rounded-full border ${
-                        isByokActive
+                        isByokActive || isSarvamByokActive
                           ? "bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30"
                           : "bg-[var(--bg-panel)] text-[var(--text-muted)] border-[var(--border-default)]"
                       }`}
                     >
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          isByokActive ? "bg-[var(--status-success)]" : "bg-[var(--text-muted)]"
+                          isByokActive || isSarvamByokActive
+                            ? "bg-[var(--status-success)]"
+                            : "bg-[var(--text-muted)]"
                         }`}
                       />
                       {isByokActive
-                        ? `Active: ${activeLlmDisplay.sidebarLabel}`
+                        ? `Active: ${activeLlmDisplay.sidebarLabel}${isSarvamByokActive ? " + Voice" : ""}`
+                        : isSarvamByokActive
+                        ? "Voice BYOK Active"
                         : "SAMVAD Free Tier"}
                     </span>
                   </div>
@@ -1695,14 +1752,13 @@ function SettingsContent() {
                           <input
                             type={showLlmKey ? "text" : "password"}
                             value={byok.apiKey}
-                            onChange={(e) => {
-                              setByokError(null);
-                              setByok((prev) => ({ ...prev, apiKey: e.target.value }));
-                            }}
+                            onChange={(e) =>
+                              updateByokDraft((prev) => ({ ...prev, apiKey: e.target.value }))
+                            }
                             placeholder={selectedByokMeta.keyPlaceholder}
                             autoComplete="off"
                             className={`w-full px-3.5 py-2.5 pr-10 rounded-xl bg-[var(--bg-surface)] border text-xs font-mono-tech text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:ring-2 transition-all ${
-                              mismatchProviderId
+                              mismatchInfo
                                 ? "border-[var(--status-error)] focus:border-[var(--status-error)] focus:ring-[var(--status-error-soft)]"
                                 : "border-[var(--border-default)] focus:border-[var(--accent)] focus:ring-[var(--accent-soft)]"
                             }`}
@@ -1731,7 +1787,7 @@ function SettingsContent() {
                           type="text"
                           value={byok.model}
                           onChange={(e) =>
-                            setByok((prev) => ({ ...prev, model: e.target.value }))
+                            updateByokDraft((prev) => ({ ...prev, model: e.target.value }))
                           }
                           placeholder={selectedByokMeta.defaultModel || "model-id"}
                           className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] text-xs font-mono-tech text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-all"
@@ -1747,7 +1803,7 @@ function SettingsContent() {
                             type="url"
                             value={byok.baseUrl}
                             onChange={(e) =>
-                              setByok((prev) => ({ ...prev, baseUrl: e.target.value }))
+                              updateByokDraft((prev) => ({ ...prev, baseUrl: e.target.value }))
                             }
                             placeholder={selectedByokMeta.defaultBaseUrl}
                             className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)] text-xs font-mono-tech text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-all"
@@ -1770,7 +1826,7 @@ function SettingsContent() {
                         type={showSarvamKey ? "text" : "password"}
                         value={byok.sarvamApiKey}
                         onChange={(e) =>
-                          setByok((prev) => ({
+                          updateByokDraft((prev) => ({
                             ...prev,
                             sarvamApiKey: e.target.value,
                           }))
@@ -1796,27 +1852,42 @@ function SettingsContent() {
                   </div>
 
                   {/* Validation / Mismatch / Verification Feedback */}
-                  {mismatchProviderId && mismatchMeta && (
+                  {mismatchInfo && (
                     <div className="rounded-xl border border-[var(--status-warning)]/40 bg-[var(--status-warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-[var(--text-primary)]">
-                        Key mismatch: this looks like a{" "}
-                        <strong className="text-[var(--status-warning)]">{mismatchMeta.label}</strong> key, not{" "}
-                        <strong>{selectedByokMeta.label}</strong>.
+                        {mismatchInfo.reason ? (
+                          mismatchInfo.reason
+                        ) : (
+                          <>
+                            Key mismatch: this looks like a{" "}
+                            <strong className="text-[var(--status-warning)]">{mismatchInfo.label}</strong> key, not{" "}
+                            <strong>{selectedByokMeta.label}</strong>.
+                          </>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchToDetectedProvider(mismatchProviderId)}
-                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
-                      >
-                        Switch to {mismatchMeta.label}
-                      </button>
+                      {mismatchProviderId && mismatchMeta && (
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchToDetectedProvider(mismatchProviderId)}
+                          className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+                        >
+                          Switch to {mismatchMeta.label}
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  {!mismatchProviderId && missingRequiredKey && (
+                  {!mismatchInfo && missingRequiredKey && (
                     <p className="text-[11px] font-mono-tech text-[var(--status-warning)]">
                       * Enter your {selectedByokMeta.label} API key to enable and save this provider.
                     </p>
+                  )}
+
+                  {byokVerifiedMsg && (
+                    <div className="rounded-xl border border-[var(--status-success)]/30 bg-[var(--status-success-soft)] px-4 py-3 text-xs text-[var(--status-success)] flex items-center gap-2">
+                      <CheckCircleIcon className="w-4 h-4 shrink-0" />
+                      <span>{byokVerifiedMsg}</span>
+                    </div>
                   )}
 
                   {byokError && (
@@ -1841,6 +1912,8 @@ function SettingsContent() {
                     >
                       {byokVerifying
                         ? "Verifying Key..."
+                        : byok.provider === "default" && byok.sarvamApiKey.trim().length > 0
+                        ? "Verify & Save Voice Key"
                         : byok.provider === "default"
                         ? "Save BYOK Settings"
                         : "Verify & Save BYOK"}
@@ -1906,7 +1979,7 @@ function SettingsContent() {
                     <span className="text-[var(--text-muted)]">LLM Generator</span>
                     <span
                       className={`truncate ${
-                        status?.llm_configured
+                        activeLlmDisplay.configured
                           ? "text-[var(--status-success)]"
                           : "text-[var(--status-warning)]"
                       }`}

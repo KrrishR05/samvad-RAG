@@ -169,16 +169,39 @@ export function hasActiveByokLlm(cfg?: ByokConfig): boolean {
   return !meta.requiresKey || active.apiKey.trim().length > 0;
 }
 
+export interface KeyMismatchInfo {
+  label: string;
+  switchTo: ByokProvider | null;
+  reason?: string;
+}
+
 /**
- * Detect when an API key's well-known prefix clearly belongs to a different provider.
- * Returns the detected provider id if mismatched, or null if consistent/unknown.
+ * Detect when an API key's well-known prefix clearly belongs to a different
+ * provider (or an unsupported provider / Sarvam voice key field).
  */
-export function detectKeyProviderMismatch(
+export function detectKeyMismatchInfo(
   selectedProvider: ByokProvider,
   apiKey: string
-): ByokProvider | null {
+): KeyMismatchInfo | null {
   const k = apiKey.trim();
   if (!k || selectedProvider === "default") return null;
+
+  if (k.startsWith("sk-ant-")) {
+    return {
+      label: "Anthropic",
+      switchTo: null,
+      reason:
+        "Anthropic keys are not directly supported. Use OpenRouter or an OpenAI-compatible proxy instead.",
+    };
+  }
+  if (k.startsWith("sk_")) {
+    return {
+      label: "Sarvam AI",
+      switchTo: null,
+      reason:
+        "This looks like a Sarvam AI voice key. Paste it in the Optional Voice Key (Sarvam AI) field below instead.",
+    };
+  }
 
   let detected: ByokProvider | null = null;
   if (k.startsWith("AIza")) {
@@ -187,14 +210,33 @@ export function detectKeyProviderMismatch(
     detected = "groq";
   } else if (k.startsWith("sk-or-")) {
     detected = "openrouter";
-  } else if (k.startsWith("sk-") && !k.startsWith("sk_")) {
+  } else if (k.startsWith("sk-")) {
     detected = "openai";
   }
 
-  if (detected && detected !== selectedProvider && selectedProvider !== "openai_compatible") {
-    return detected;
+  if (
+    detected &&
+    detected !== selectedProvider &&
+    selectedProvider !== "openai_compatible"
+  ) {
+    const meta = BYOK_PROVIDERS.find((p) => p.id === detected);
+    return {
+      label: meta?.label || detected,
+      switchTo: detected,
+    };
   }
   return null;
+}
+
+/**
+ * Detect when an API key's well-known prefix clearly belongs to a different provider.
+ * Returns the detected provider id if mismatched, or null if consistent/unknown.
+ */
+export function detectKeyProviderMismatch(
+  selectedProvider: ByokProvider,
+  apiKey: string
+): ByokProvider | null {
+  return detectKeyMismatchInfo(selectedProvider, apiKey)?.switchTo ?? null;
 }
 
 export interface ActiveLlmDisplay {
@@ -249,6 +291,24 @@ export function resolveActiveLlmDisplay(
   };
 }
 
+function normalizeModel(provider: ByokProvider, model: string): string {
+  const trimmed = model.trim();
+  if (provider === "gemini" && trimmed.startsWith("models/")) {
+    return trimmed.slice("models/".length).trim();
+  }
+  return trimmed;
+}
+
+function normalizeBaseUrl(baseUrl: string): string {
+  let cleaned = baseUrl.trim().replace(/\/+$/, "");
+  for (const suffix of ["/chat/completions", "/models"]) {
+    if (cleaned.toLowerCase().endsWith(suffix)) {
+      cleaned = cleaned.slice(0, -suffix.length).replace(/\/+$/, "");
+    }
+  }
+  return cleaned;
+}
+
 export function getByokHeaders(): Record<string, string> {
   if (typeof window === "undefined") return {};
   const cfg = loadByokConfig();
@@ -260,11 +320,11 @@ export function getByokHeaders(): Record<string, string> {
     if (cfg.apiKey.trim()) {
       headers["X-LLM-API-Key"] = cfg.apiKey.trim();
     }
-    const model = cfg.model.trim() || meta?.defaultModel || "";
+    const model = normalizeModel(cfg.provider, cfg.model || meta?.defaultModel || "");
     if (model) {
       headers["X-LLM-Model"] = model;
     }
-    const baseUrl = cfg.baseUrl.trim() || meta?.defaultBaseUrl || "";
+    const baseUrl = normalizeBaseUrl(cfg.baseUrl || meta?.defaultBaseUrl || "");
     if (baseUrl) {
       headers["X-LLM-Base-URL"] = baseUrl;
     }

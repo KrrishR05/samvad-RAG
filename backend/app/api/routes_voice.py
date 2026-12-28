@@ -21,7 +21,7 @@ from app.api.usage_limiter import (
 from app.core.config import get_settings
 from app.core.logging import current_request_id, sanitize_request_id
 from app.core.upload_validation import read_validated_audio_upload
-from app.generation.generator import create_generator_from_override
+from app.api.routes_query import build_validated_byok_generator
 from app.pipeline.orchestrator import get_orchestrator
 from app.schemas.response import QueryResponse
 from app.speech.provider import SarvamSpeechProvider
@@ -99,7 +99,7 @@ async def submit_voice_query(
         settings = get_settings()
         llm_override, sarvam_override = extract_byok_overrides(request)
         gen_override = (
-            create_generator_from_override(settings, **llm_override)
+            build_validated_byok_generator(settings, **llm_override)
             if llm_override
             else None
         )

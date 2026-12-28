@@ -6,6 +6,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
 } from "react";
 import type {
@@ -31,10 +32,36 @@ const TOKEN_KEY = "samvad_auth_token";
 const USER_KEY = "samvad_auth_user";
 const LOGGED_OUT_KEY = "samvad_explicit_logout";
 
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+function syncAuthBootAttributes(nextUser: User | null): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (nextUser && typeof nextUser.name === "string" && nextUser.name.trim()) {
+    const cleanName = nextUser.name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    const parts = cleanName.split(/\s+/).filter(Boolean);
+    const initials =
+      parts.length > 1
+        ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+        : parts[0]
+        ? parts[0][0].toUpperCase()
+        : "?";
+    root.setAttribute("data-auth", "in");
+    root.style.setProperty("--samvad-user-name", JSON.stringify(cleanName));
+    root.style.setProperty("--samvad-user-initials", JSON.stringify(initials));
+  } else {
+    root.removeAttribute("data-auth");
+    root.style.removeProperty("--samvad-user-name");
+    root.style.removeProperty("--samvad-user-initials");
+  }
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isLoading: boolean;
+  isReady: boolean;
   isAuthenticated: boolean;
   isAuthModalOpen: boolean;
   authModalMode: "login" | "signup";
@@ -56,16 +83,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isReady, setIsReady] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     // Restore only a real persisted session from localStorage (never flash a default user)
     try {
       if (localStorage.getItem(LOGGED_OUT_KEY) === "true") {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setUser(null);
+        syncAuthBootAttributes(null);
         setIsLoading(false);
+        setIsReady(true);
         return;
       }
 
@@ -76,16 +106,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const parsedUser = JSON.parse(storedUser);
         setUser(parsedUser);
         setToken(storedToken);
+        syncAuthBootAttributes(parsedUser);
         // Validate token against live backend; clear session on 401 expiry/revocation
         getCurrentUser(storedToken)
           .then((verified) => {
             setUser(verified);
+            syncAuthBootAttributes(verified);
             localStorage.setItem(USER_KEY, JSON.stringify(verified));
           })
           .catch((err: unknown) => {
             if (err instanceof ApiClientError && err.statusCode === 401) {
               setToken(null);
               setUser(null);
+              syncAuthBootAttributes(null);
               localStorage.removeItem(TOKEN_KEY);
               localStorage.removeItem(USER_KEY);
               localStorage.setItem(LOGGED_OUT_KEY, "true");
@@ -97,11 +130,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           localStorage.removeItem(USER_KEY);
         }
         setUser(null);
+        syncAuthBootAttributes(null);
       }
     } catch {
       setUser(null);
+      syncAuthBootAttributes(null);
     } finally {
       setIsLoading(false);
+      setIsReady(true);
     }
   }, []);
 
@@ -121,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const resp = await loginUser(credentials);
       setUser(resp.user);
       setToken(resp.token);
+      syncAuthBootAttributes(resp.user);
       localStorage.setItem(TOKEN_KEY, resp.token);
       localStorage.setItem(USER_KEY, JSON.stringify(resp.user));
       closeAuthModal();
@@ -147,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(LOGGED_OUT_KEY);
       setUser(resp.user);
       setToken(resp.token);
+      syncAuthBootAttributes(resp.user);
       localStorage.setItem(TOKEN_KEY, resp.token);
       localStorage.setItem(USER_KEY, JSON.stringify(resp.user));
       closeAuthModal();
@@ -163,6 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const resp = await apiLoginWithGoogle(payload);
       setUser(resp.user);
       setToken(resp.token);
+      syncAuthBootAttributes(resp.user);
       localStorage.setItem(TOKEN_KEY, resp.token);
       localStorage.setItem(USER_KEY, JSON.stringify(resp.user));
       closeAuthModal();
@@ -175,6 +214,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(LOGGED_OUT_KEY);
     setUser(nextUser);
     setToken(nextToken);
+    syncAuthBootAttributes(nextUser);
     localStorage.setItem(TOKEN_KEY, nextToken);
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
   }, []);
@@ -185,6 +225,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setToken(null);
     setUser(null);
+    syncAuthBootAttributes(null);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.setItem(LOGGED_OUT_KEY, "true");
@@ -195,6 +236,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Local demo mode update
       const updated = { ...user, ...data, updated_at: new Date().toISOString() };
       setUser(updated);
+      syncAuthBootAttributes(updated);
       localStorage.setItem(USER_KEY, JSON.stringify(updated));
       return;
     }
@@ -204,6 +246,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const updated = await updateUserProfile(token, data);
       setUser(updated);
+      syncAuthBootAttributes(updated);
       localStorage.setItem(USER_KEY, JSON.stringify(updated));
     } finally {
       setIsLoading(false);
@@ -218,6 +261,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const updated = await setUserPassword(token, payload);
       setUser(updated);
+      syncAuthBootAttributes(updated);
       localStorage.setItem(USER_KEY, JSON.stringify(updated));
     } finally {
       setIsLoading(false);
@@ -233,6 +277,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await deleteUserAccount(token, payload);
       setToken(null);
       setUser(null);
+      syncAuthBootAttributes(null);
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       localStorage.setItem(LOGGED_OUT_KEY, "true");
@@ -247,6 +292,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         token,
         isLoading,
+        isReady,
         isAuthenticated: !!user,
         isAuthModalOpen,
         authModalMode,

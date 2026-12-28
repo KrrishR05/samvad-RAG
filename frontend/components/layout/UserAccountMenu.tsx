@@ -9,7 +9,7 @@ import { useTheme } from "@/components/layout/ThemeProvider";
 import { MoonIcon, SunIcon } from "@/components/ui/Icons";
 
 export function UserAccountMenu() {
-  const { user, isAuthenticated, openAuthModal, logout } = useAuth();
+  const { user, isReady, isAuthenticated, openAuthModal, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const router = useRouter();
@@ -159,9 +159,11 @@ export function UserAccountMenu() {
         tabIndex={0}
         aria-expanded={menuOpen}
         aria-haspopup="menu"
-        onClick={() => setMenuOpen(!menuOpen)}
+        onClick={() => {
+          if (isReady) setMenuOpen(!menuOpen);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
+          if (isReady && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             setMenuOpen(!menuOpen);
           }
@@ -170,33 +172,66 @@ export function UserAccountMenu() {
         title="Open user account menu"
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-          {/* Avatar Circle with Initials (coral/gradient style from screenshot) */}
-          <div suppressHydrationWarning className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#EA4335] to-[#FBBC05] flex items-center justify-center text-white font-bold text-xs shadow-sm shrink-0">
-            {user ? getInitials(user.name) : "G"}
-          </div>
-
-          <div className="min-w-0 flex-1 leading-tight text-left">
-            <div suppressHydrationWarning className="font-semibold text-xs text-[var(--text-primary)] group-hover:text-[var(--accent)] truncate">
-              {user ? user.name : "Sign In"}
-            </div>
-            <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] font-normal">
-              <span>Free</span>
-              <svg
-                className={`w-3 h-3 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-150 ${
-                  menuOpen ? "rotate-180" : ""
-                }`}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+          {!isReady ? (
+            <>
+              <div
+                className="samvad-boot-avatar samvad-boot-initials w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center font-bold text-xs shadow-sm shrink-0"
                 aria-hidden="true"
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
+              />
+              <div className="min-w-0 flex-1 leading-tight text-left" aria-hidden="true">
+                <div className="samvad-boot-skeleton space-y-1.5">
+                  <div className="h-3 w-20 rounded bg-[var(--bg-surface)]" />
+                  <div className="h-2.5 w-10 rounded bg-[var(--bg-surface)]" />
+                </div>
+                <div className="samvad-boot-name hidden font-semibold text-xs text-[var(--text-primary)] truncate" />
+                <div className="samvad-boot-free items-center gap-1 text-[11px] text-[var(--text-muted)] font-normal">
+                  <span>Free</span>
+                  <svg
+                    className="w-3 h-3 text-[var(--text-muted)]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Avatar Circle with Initials (coral/gradient style from screenshot) */}
+              <div suppressHydrationWarning className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#EA4335] to-[#FBBC05] flex items-center justify-center text-white font-bold text-xs shadow-sm shrink-0">
+                {user ? getInitials(user.name) : "G"}
+              </div>
+
+              <div className="min-w-0 flex-1 leading-tight text-left">
+                <div suppressHydrationWarning className="font-semibold text-xs text-[var(--text-primary)] group-hover:text-[var(--accent)] truncate">
+                  {user ? user.name : "Sign In"}
+                </div>
+                <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] font-normal">
+                  <span>Free</span>
+                  <svg
+                    className={`w-3 h-3 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-150 ${
+                      menuOpen ? "rotate-180" : ""
+                    }`}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Upgrade Pill Button (Right side, identical to ChatGPT screenshot) */}

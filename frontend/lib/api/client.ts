@@ -146,6 +146,7 @@ export interface ByokVerifyResponse {
   valid: boolean;
   provider: string;
   model: string;
+  sarvam_valid?: boolean | null;
   message: string;
 }
 
@@ -154,6 +155,7 @@ export async function verifyByokCredentials(payload: {
   api_key: string;
   model: string;
   base_url: string;
+  sarvam_api_key?: string;
 }): Promise<ByokVerifyResponse> {
   return request<ByokVerifyResponse>("/api/v1/byok/verify", {
     method: "POST",

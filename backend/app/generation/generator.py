@@ -172,7 +172,7 @@ class OpenAICompatibleGenerator:
     ) -> GenerationResult:
         if not self.model_name:
             raise ConfigurationError("LLM_MODEL must be set to use OpenAICompatibleGenerator.")
-        if self.provider_name != "ollama" and not self.api_key:
+        if self.provider_name not in ("ollama", "openai_compatible", "vllm") and not self.api_key:
             raise ConfigurationError(f"LLM_API_KEY is required for provider '{self.provider_name}'.")
         if not context:
             return GenerationResult(
@@ -202,10 +202,23 @@ class OpenAICompatibleGenerator:
                     json=payload,
                 )
                 if resp.status_code == 429:
-                    raise RateLimitError()
+                    raise RateLimitError(
+                        f"Rate limit or quota exceeded for '{self.provider_name}' ({self.model_name}). "
+                        "Please wait a moment or check your API key quota."
+                    )
+                if resp.status_code in (401, 403):
+                    raise GenerationError(
+                        f"API key was rejected by '{self.provider_name}' (HTTP {resp.status_code}). "
+                        "Please update or verify your key in Settings -> Backend & Models."
+                    )
+                if resp.status_code == 404:
+                    raise GenerationError(
+                        f"Model '{self.model_name}' or chat endpoint was not found on '{self.provider_name}'. "
+                        "Please check your Model Name and Base URL in Settings -> Backend & Models."
+                    )
                 resp.raise_for_status()
                 body = resp.json()
-        except RateLimitError:
+        except (RateLimitError, GenerationError):
             raise
         except httpx.HTTPError as exc:
             raise GenerationError(f"LLM HTTP request failed: {exc}") from exc
@@ -239,6 +252,7 @@ class GeminiGenerator:
         base_url: str = "https://generativelanguage.googleapis.com/v1beta",
         timeout_seconds: float = 20.0,
         temperature: float = 0.1,
+        allow_model_fallback: bool = True,
     ) -> None:
         if not model_name:
             raise ConfigurationError("LLM_MODEL must be set for GeminiGenerator.")
@@ -249,6 +263,7 @@ class GeminiGenerator:
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.temperature = temperature
+        self.allow_model_fallback = allow_model_fallback
 
     async def generate(
         self,
@@ -280,9 +295,10 @@ class GeminiGenerator:
         }
 
         candidate_models = [self.model_name]
-        for fallback in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
-            if fallback not in candidate_models:
-                candidate_models.append(fallback)
+        if self.allow_model_fallback:
+            for fallback in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
+                if fallback not in candidate_models:
+                    candidate_models.append(fallback)
 
         import asyncio as _asyncio
 
@@ -300,12 +316,27 @@ class GeminiGenerator:
                                 headers=headers,
                                 json=payload,
                             )
+                            if resp.status_code in (401, 403):
+                                raise GenerationError(
+                                    f"API key was rejected by Google Gemini (HTTP {resp.status_code}). "
+                                    "Please update or verify your key in Settings -> Backend & Models."
+                                )
+                            if resp.status_code == 404 and not self.allow_model_fallback:
+                                raise GenerationError(
+                                    f"Model '{model_id}' was not found on Google Gemini. "
+                                    "Please check your Model Name in Settings -> Backend & Models."
+                                )
                             if resp.status_code in (429, 500, 502, 503, 504):
                                 last_exc = httpx.HTTPStatusError(
                                     f"Server error '{resp.status_code} {resp.reason_phrase}' for url '{resp.url}'",
                                     request=resp.request,
                                     response=resp,
                                 )
+                                if resp.status_code == 429 and not self.allow_model_fallback:
+                                    raise RateLimitError(
+                                        f"Rate limit or quota exceeded for Google Gemini ({model_id}). "
+                                        "Please wait a moment or check your API key quota."
+                                    )
                                 if attempt + 1 < max_attempts:
                                     await _asyncio.sleep(0.6 * (attempt + 1))
                                     continue
@@ -375,6 +406,15 @@ _DEFAULT_MODELS: dict[str, str] = {
 }
 
 
+def _normalize_base_url(base_url: str) -> str:
+    """Trim whitespace, trailing slashes, and accidental endpoint suffixes."""
+    cleaned = (base_url or "").strip().rstrip("/")
+    for suffix in ("/chat/completions", "/models"):
+        if cleaned.lower().endswith(suffix):
+            cleaned = cleaned[: -len(suffix)].rstrip("/")
+    return cleaned
+
+
 def _build_generator(
     *,
     provider: str,
@@ -382,11 +422,12 @@ def _build_generator(
     api_key: Optional[str],
     base_url: str,
     timeout: float,
+    allow_model_fallback: bool = True,
 ) -> Optional[BaseLLMGenerator]:
     """Instantiate a generator for a given provider/model/key tuple."""
     clean_provider = (provider or "").strip().lower()
     clean_key = (api_key or "").strip() or None
-    clean_url = (base_url or "").strip()
+    clean_url = _normalize_base_url(base_url)
     clean_model = (model or "").strip()
 
     if not clean_provider:
@@ -403,11 +444,16 @@ def _build_generator(
     if clean_provider == "gemini":
         if not clean_key:
             return None
+        if clean_model.startswith("models/"):
+            clean_model = clean_model[len("models/") :].strip()
+        if not clean_model:
+            return None
         return GeminiGenerator(
             model_name=clean_model,
             api_key=clean_key,
             base_url=clean_url or _DEFAULT_BASE_URLS["gemini"],
             timeout_seconds=timeout,
+            allow_model_fallback=allow_model_fallback,
         )
 
     if clean_provider == "ollama":
@@ -466,4 +512,5 @@ def create_generator_from_override(
         api_key=api_key,
         base_url=base_url,
         timeout=timeout,
+        allow_model_fallback=False,
     )

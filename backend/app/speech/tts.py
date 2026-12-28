@@ -18,9 +18,10 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.errors import ConfigurationError, SpeechProcessingError
 
-# Reuse SarvamAI SDK HTTP clients per API key to avoid repeated TLS handshakes
+# Reuse SarvamAI SDK HTTP clients per API key (bounded LRU to avoid retaining unlimited BYOK keys)
 _CLIENT_CACHE_LOCK = threading.Lock()
-_CLIENT_CACHE: dict[str, Any] = {}
+_CLIENT_CACHE: "OrderedDict[str, Any]" = OrderedDict()
+_MAX_CLIENT_CACHE_ITEMS = 16
 
 # Bounded LRU cache for synthesized MP3 bytes (instant repeat playback)
 _AUDIO_CACHE_LOCK = threading.Lock()
@@ -29,13 +30,19 @@ _MAX_AUDIO_CACHE_ITEMS = 64
 
 
 def _get_sarvam_client(api_key: str) -> Any:
+    key_id = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
     with _CLIENT_CACHE_LOCK:
-        client = _CLIENT_CACHE.get(api_key)
-        if client is None:
-            from sarvamai import SarvamAI
+        client = _CLIENT_CACHE.get(key_id)
+        if client is not None:
+            _CLIENT_CACHE.move_to_end(key_id)
+            return client
+        from sarvamai import SarvamAI
 
-            client = SarvamAI(api_subscription_key=api_key)
-            _CLIENT_CACHE[api_key] = client
+        client = SarvamAI(api_subscription_key=api_key)
+        _CLIENT_CACHE[key_id] = client
+        _CLIENT_CACHE.move_to_end(key_id)
+        while len(_CLIENT_CACHE) > _MAX_CLIENT_CACHE_ITEMS:
+            _CLIENT_CACHE.popitem(last=False)
         return client
 
 

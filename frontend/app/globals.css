@@ -300,3 +300,28 @@ html[data-theme="light"] .samvad-wm-dark {
 html[data-theme="light"] .samvad-wm-light {
   display: inline-block;
 }
+
+/* Pre-paint auth identity slot (prevents sidebar name disappear/flash on refresh) */
+.samvad-boot-free {
+  display: none;
+}
+html[data-auth="in"] .samvad-boot-skeleton {
+  display: none;
+}
+html[data-auth="in"] .samvad-boot-avatar {
+  background-image: linear-gradient(to top right, #EA4335, #FBBC05);
+  border-color: transparent;
+  color: #ffffff;
+}
+html[data-auth="in"] .samvad-boot-initials::before {
+  content: var(--samvad-user-initials);
+}
+html[data-auth="in"] .samvad-boot-name {
+  display: block;
+}
+html[data-auth="in"] .samvad-boot-name::before {
+  content: var(--samvad-user-name);
+}
+html[data-auth="in"] .samvad-boot-free {
+  display: flex;
+}

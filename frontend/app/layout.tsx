@@ -78,7 +78,7 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("samvad_theme_v1");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem("samvad_theme_v1");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}if(localStorage.getItem("samvad_explicit_logout")!=="true"){var tk=localStorage.getItem("samvad_auth_token");var u=localStorage.getItem("samvad_auth_user");if(tk&&u){var p=JSON.parse(u);if(p&&typeof p.name==="string"&&p.name.trim()){var nm=p.name.replace(/[\\u0000-\\u001f\\u007f]/g,"").trim();var pts=nm.split(/\\s+/).filter(Boolean);var ini=pts.length>1?(pts[0][0]+pts[pts.length-1][0]).toUpperCase():(pts[0]?pts[0][0].toUpperCase():"?");document.documentElement.setAttribute("data-auth","in");document.documentElement.style.setProperty("--samvad-user-name",JSON.stringify(nm));document.documentElement.style.setProperty("--samvad-user-initials",JSON.stringify(ini));}}}}catch(e){}})();`,
           }}
         />
       </head>

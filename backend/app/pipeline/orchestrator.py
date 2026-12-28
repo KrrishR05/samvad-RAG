@@ -352,6 +352,8 @@ class PipelineOrchestrator:
         retriever_strategy: Optional[str] = None,
         top_k: Optional[int] = None,
         user_id: Optional[str] = None,
+        history: Optional[Sequence[Any]] = None,
+        generator_override: Optional[AnswerGenerator] = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Execute text RAG pipeline yielding real-time SSE progress events (Phase 5 — M5.3)."""
         rid = sanitize_request_id(request_id)
@@ -376,6 +378,8 @@ class PipelineOrchestrator:
                     cfg=cfg,
                     on_event=_callback,
                     user_id=user_id,
+                    history=history,
+                    generator_override=generator_override,
                 )
                 await queue.put({"event": "complete", "response": resp.model_dump(mode="json")})
             except Exception as exc:

@@ -122,7 +122,8 @@ def extract_byok_overrides(
     sarvam_key = (request.headers.get("X-Sarvam-API-Key") or "").strip() or None
 
     llm_override: Optional[dict[str, str]] = None
-    if provider and (api_key or provider == "ollama"):
+    keyless_providers = ("ollama", "openai_compatible", "vllm")
+    if provider and (api_key or provider in keyless_providers):
         llm_override = {
             "provider": provider,
             "api_key": api_key,
