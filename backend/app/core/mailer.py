@@ -18,6 +18,8 @@ from email.utils import formataddr, formatdate, make_msgid
 from typing import Optional
 from urllib.parse import quote
 
+import httpx
+
 from app.core.config import get_settings
 from app.core.logging import get_logger
 
@@ -252,42 +254,111 @@ Mailing Address: {mailing_address}
 </body>
 </html>"""
 
-    # Check if SMTP is configured
-    if not settings.smtp_host or not settings.smtp_user:
-        logger.info(
-            "Waitlist entry confirmed for %s at position #%d. "
-            "(SMTP credentials not configured in backend/.env — email delivery logged)",
-            to_email,
-            position,
-        )
+    return _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        label="waitlist confirmation",
+        extra_headers={
+            # RFC 8058 One-Click Unsubscribe headers (Gmail / Apple Mail / Yahoo requirement)
+            "List-Unsubscribe": f"<{unsubscribe_url}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+    )
+
+
+def _get_clean_sender() -> tuple[str, str]:
+    settings = get_settings()
+    from_email = (settings.smtp_from_email or settings.smtp_user or "").strip()
+    raw_name = re.sub(r"\s*<[^>]*>\s*", "", (settings.smtp_from_name or "SAMVAD | संवाद")).strip()
+    clean_name = raw_name or "SAMVAD | संवाद"
+    return clean_name, from_email
+
+
+def _send_via_resend(
+    *,
+    to_email: str,
+    subject: str,
+    text_content: str,
+    html_content: str,
+    label: str,
+    extra_headers: Optional[dict[str, str]] = None,
+) -> bool:
+    """Send transactional email via Resend HTTPS API (port 443 — works on Render Free tier)."""
+    settings = get_settings()
+    api_key = (settings.resend_api_key or "").strip()
+    clean_name, from_email = _get_clean_sender()
+    if not from_email:
+        logger.warning("Failed to send %s email: SMTP_FROM_EMAIL is empty.", label)
         return False
+
+    reply_to = (settings.smtp_user or from_email).strip()
+    payload: dict[str, object] = {
+        "from": f"{clean_name} <{from_email}>",
+        "to": [to_email],
+        "reply_to": reply_to,
+        "subject": subject,
+        "text": text_content,
+        "html": html_content,
+    }
+    if extra_headers:
+        payload["headers"] = extra_headers
 
     try:
-        msg = _build_mime_message(subject, to_email)
-        # RFC 8058 One-Click Unsubscribe headers (Gmail / Apple Mail / Yahoo requirement)
-        msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
-        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
-
-        msg.attach(MIMEText(text_content, "plain", "utf-8"))
-        msg.attach(MIMEText(html_content, "html", "utf-8"))
-
-        if settings.smtp_port == 465:
-            server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=12)
-        else:
-            server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=12)
-            if settings.smtp_use_tls:
-                server.starttls()
-
-        if settings.smtp_password:
-            server.login(settings.smtp_user, settings.smtp_password.replace(" ", ""))
-
-        server.send_message(msg)
-        server.quit()
-        logger.info("Successfully dispatched waitlist confirmation email to %s", to_email)
-        return True
-    except Exception as exc:
-        logger.warning("Failed to send waitlist confirmation email to %s: %s", to_email, exc)
+        resp = httpx.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=12.0,
+        )
+        if 200 <= resp.status_code < 300:
+            logger.info("Successfully dispatched %s email to %s via Resend", label, to_email)
+            return True
+        logger.warning(
+            "Resend rejected %s email to %s (HTTP %d): %s",
+            label,
+            to_email,
+            resp.status_code,
+            resp.text[:300],
+        )
         return False
+    except Exception as exc:
+        logger.warning("Failed to send %s email to %s via Resend: %s", label, to_email, exc)
+        return False
+
+
+def _dispatch_email(
+    *,
+    to_email: str,
+    subject: str,
+    text_content: str,
+    html_content: str,
+    label: str,
+    extra_headers: Optional[dict[str, str]] = None,
+) -> bool:
+    """Send via Resend HTTPS API when RESEND_API_KEY is configured, otherwise fall back to SMTP."""
+    settings = get_settings()
+    if (settings.resend_api_key or "").strip():
+        return _send_via_resend(
+            to_email=to_email,
+            subject=subject,
+            text_content=text_content,
+            html_content=html_content,
+            label=label,
+            extra_headers=extra_headers,
+        )
+
+    msg = _build_mime_message(subject, to_email)
+    if extra_headers:
+        for hdr_key, hdr_val in extra_headers.items():
+            msg[hdr_key] = hdr_val
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+    return _send_smtp_message(msg, to_email, label)
 
 
 def _build_mime_message(subject: str, to_email: str) -> MIMEMultipart:
@@ -372,10 +443,13 @@ The SAMVAD Team
   </div>
 </body></html>"""
 
-    msg = _build_mime_message(subject, to_email)
-    msg.attach(MIMEText(text_content, "plain", "utf-8"))
-    msg.attach(MIMEText(html_content, "html", "utf-8"))
-    return _send_smtp_message(msg, to_email, "verification")
+    return _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        label="verification",
+    )
 
 
 def send_password_reset_email(
@@ -413,10 +487,13 @@ The SAMVAD Team
   </div>
 </body></html>"""
 
-    msg = _build_mime_message(subject, to_email)
-    msg.attach(MIMEText(text_content, "plain", "utf-8"))
-    msg.attach(MIMEText(html_content, "html", "utf-8"))
-    return _send_smtp_message(msg, to_email, "password reset")
+    return _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        label="password reset",
+    )
 
 
 def send_welcome_email(
@@ -479,10 +556,13 @@ The SAMVAD Team
 </body>
 </html>"""
 
-    msg = _build_mime_message(subject, to_email)
-    msg.attach(MIMEText(text_content, "plain", "utf-8"))
-    msg.attach(MIMEText(html_content, "html", "utf-8"))
-    return _send_smtp_message(msg, to_email, "welcome")
+    return _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        label="welcome",
+    )
 
 
 def send_password_changed_email(
@@ -545,10 +625,13 @@ If you did NOT make this change, please contact us immediately at samvad.support
 </body>
 </html>"""
 
-    msg = _build_mime_message(subject, to_email)
-    msg.attach(MIMEText(text_content, "plain", "utf-8"))
-    msg.attach(MIMEText(html_content, "html", "utf-8"))
-    return _send_smtp_message(msg, to_email, "password-changed")
+    return _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        label="password-changed",
+    )
 
 
 def send_account_deleted_email(
@@ -616,8 +699,11 @@ The SAMVAD Team
 </body>
 </html>"""
 
-    msg = _build_mime_message(subject, to_email)
-    msg.attach(MIMEText(text_content, "plain", "utf-8"))
-    msg.attach(MIMEText(html_content, "html", "utf-8"))
-    return _send_smtp_message(msg, to_email, "account-deleted")
+    return _dispatch_email(
+        to_email=to_email,
+        subject=subject,
+        text_content=text_content,
+        html_content=html_content,
+        label="account-deleted",
+    )
 

@@ -217,12 +217,14 @@ async def verify_email_get(
 )
 async def forgot_password(
     payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     store: AuthStore = Depends(get_auth_store),
 ) -> StatusMessageResponse:
     created = store.create_password_reset_token(str(payload.email), ttl_minutes=30)
     if created:
         user, raw_token = created
-        send_password_reset_email(
+        background_tasks.add_task(
+            send_password_reset_email,
             to_email=user.email,
             reset_token=raw_token,
             name=user.name,

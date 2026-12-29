@@ -308,7 +308,11 @@ class Settings(BaseSettings):
         description="Logging level: DEBUG, INFO, WARNING, ERROR, CRITICAL",
     )
 
-    # --- Email / Notifications (SMTP) & Compliance ---
+    # --- Email / Notifications (Resend HTTPS API or SMTP) & Compliance ---
+    resend_api_key: str = Field(
+        default="",
+        description="Optional Resend API key for HTTPS email delivery (recommended on Render free tier where SMTP ports are blocked)",
+    )
     public_site_url: str = Field(
         default="http://localhost:3000",
         description="Public base URL used in emails, unsubscribe links, and verification callbacks",

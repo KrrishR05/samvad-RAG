@@ -61,7 +61,7 @@ function SettingsContent() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [status, setStatus] = useState<PipelineStatusResponse | null>(null);
   const [defaultStrategy, setDefaultStrategy] = useState<RetrieverStrategy>("hybrid");
-  const [autoOpenInspector, setAutoOpenInspector] = useState(true);
+  const [autoOpenInspector, setAutoOpenInspector] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
   // Edit profile state
