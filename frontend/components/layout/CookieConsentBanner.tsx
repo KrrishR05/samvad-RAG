@@ -50,7 +50,7 @@ export function CookieConsentBanner() {
           </p>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             SAMVAD uses essential browser storage for sign-in, theme, and isolated
-            workspace sessions. You can also allow optional privacy-friendly analytics.{" "}
+            workspace sessions, plus cookieless Vercel Web Analytics for aggregate traffic.{" "}
             <Link
               href="/privacy"
               className="text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--accent)]"

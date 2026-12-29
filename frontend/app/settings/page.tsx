@@ -12,7 +12,7 @@ import type {
 import { AppShell } from "@/components/layout/AppShell";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { useAuth } from "@/context/AuthContext";
-import { getUserInitials, getWaitlistStatus, joinProWaitlist, verifyCurrentPassword } from "@/lib/api/auth";
+import { getUserInitials, getWaitlistStatus, joinProWaitlist, requestPasswordReset, verifyCurrentPassword } from "@/lib/api/auth";
 import {
   BYOK_PROVIDERS,
   clearByokConfig,
@@ -81,6 +81,9 @@ function SettingsContent() {
   const [pwLoading, setPwLoading] = useState(false);
   const [pwSaved, setPwSaved] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
+  const [pwResetSending, setPwResetSending] = useState(false);
+  const [pwResetNotice, setPwResetNotice] = useState<string | null>(null);
+  const [pwResetCooldown, setPwResetCooldown] = useState(0);
   // Danger zone (GitHub-style password-confirmed account deletion modal)
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -204,6 +207,15 @@ function SettingsContent() {
   };
 
   const userHasPassword = user?.has_password ?? user?.provider === "email";
+  const isGoogleLinked = Boolean(user?.google_id || user?.provider === "google");
+
+  useEffect(() => {
+    if (pwResetCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setPwResetCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [pwResetCooldown]);
 
   // Live password strength & requirement indicators
   const pwHasMinLen = newPw.length >= 8;
@@ -268,6 +280,30 @@ function SettingsContent() {
     setShowNewPw(false);
     setShowConfirmNewPw(false);
     setPwError(null);
+    setPwResetNotice(null);
+  };
+
+  const handleForgotPasswordInSettings = async () => {
+    if (!user?.email || pwResetSending || pwResetCooldown > 0) return;
+    setPwError(null);
+    setPwResetNotice(null);
+    setPwSaved(false);
+    setPwResetSending(true);
+    try {
+      await requestPasswordReset(user.email);
+      setPwResetNotice(
+        `Password reset link sent to ${user.email}. Open it within 30 minutes to set a new password (check Spam or All Mail if you don't see it).`
+      );
+      setPwResetCooldown(60);
+    } catch (err) {
+      setPwError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send password reset link right now. Please try again."
+      );
+    } finally {
+      setPwResetSending(false);
+    }
   };
 
   const canEditNewPassword = !userHasPassword || currentPwVerified;
@@ -774,7 +810,11 @@ function SettingsContent() {
                               {user.name}
                             </span>
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono-tech border border-[var(--border-default)] bg-[var(--bg-panel)] text-[var(--text-secondary)]">
-                              {user.provider === "google" ? "Google OAuth" : "Email / Password"}
+                              {userHasPassword && isGoogleLinked
+                                ? "Email + Google"
+                                : user.provider === "google"
+                                ? "Google OAuth"
+                                : "Email / Password"}
                             </span>
                           </div>
                           <div className="text-xs sm:text-[13px] text-[var(--text-secondary)] truncate">
@@ -849,20 +889,18 @@ function SettingsContent() {
                                 Google Account
                               </span>
                               <span className="text-[11px] text-[var(--text-muted)] truncate block">
-                                {user.provider === "google"
-                                  ? user.email
-                                  : "Not primary sign-in method"}
+                                {isGoogleLinked ? user.email : "Not linked yet"}
                               </span>
                             </div>
                           </div>
                           <span
                             className={`text-[10px] font-mono-tech px-2 py-0.5 rounded-full border shrink-0 ${
-                              user.provider === "google"
+                              isGoogleLinked
                                 ? "bg-[var(--status-success-soft)] text-[var(--status-success)] border-[var(--status-success)]/30"
                                 : "bg-[var(--bg-panel)] text-[var(--text-muted)] border-[var(--border-default)]"
                             }`}
                           >
-                            {user.provider === "google" ? "Connected" : "Optional"}
+                            {isGoogleLinked ? "Connected" : "Optional"}
                           </span>
                         </div>
                       </div>
@@ -1038,6 +1076,33 @@ function SettingsContent() {
                                   </button>
                                 )}
                               </div>
+
+                              {!currentPwVerified && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                  <span className="text-[11px] text-[var(--text-muted)]">
+                                    Don&apos;t remember your current password?
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleForgotPasswordInSettings()}
+                                    disabled={pwResetSending || pwResetCooldown > 0}
+                                    className="text-[11px] font-medium text-[var(--accent)] hover:text-[var(--accent-hover)] underline underline-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                                  >
+                                    {pwResetSending
+                                      ? "Sending reset link..."
+                                      : pwResetCooldown > 0
+                                      ? `Resend link in ${pwResetCooldown}s`
+                                      : "Forgot password?"}
+                                  </button>
+                                </div>
+                              )}
+
+                              {pwResetNotice && (
+                                <div className="rounded-xl border border-[var(--status-success)]/30 bg-[var(--status-success-soft)] px-3.5 py-2.5 text-xs text-[var(--status-success)] flex items-start gap-2">
+                                  <CheckCircleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+                                  <span className="leading-relaxed">{pwResetNotice}</span>
+                                </div>
+                              )}
                             </div>
                           )}
 

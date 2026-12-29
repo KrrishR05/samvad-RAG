@@ -39,7 +39,7 @@ const SECTIONS = [
     title: "4. Cookies & Browser Storage",
     items: [
       "Essential storage: keeps your sign-in session, theme preference, active user workspace isolation, and failed voice recordings (for one-click retry) functioning reliably.",
-      "Optional analytics: disabled unless you click Accept All on our consent banner. You can change your browser storage settings at any time.",
+      "Privacy-friendly analytics: we use Vercel Web Analytics, which is cookieless and collects aggregated page-view metrics without personal data, IP storage, or cross-site tracking.",
     ],
   },
   {
