@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/v1", tags=["analytics"])
     response_model=AnalyticsSummaryResponse,
     summary="Get analytics summary for the active user",
 )
-async def get_analytics_summary(
+def get_analytics_summary(
     user_id: str = Depends(get_request_user_id),
 ) -> AnalyticsSummaryResponse:
     """Return an aggregated analytics summary scoped to the active user."""
@@ -35,7 +35,7 @@ async def get_analytics_summary(
     response_model=LatencyStatsResponse,
     summary="Get detailed latency statistics for the active user",
 )
-async def get_latency_stats(
+def get_latency_stats(
     user_id: str = Depends(get_request_user_id),
 ) -> LatencyStatsResponse:
     """Return detailed per-stage latency statistics scoped to the active user."""
@@ -48,7 +48,7 @@ async def get_latency_stats(
     response_model=list[LatencyRecord],
     summary="Get recent pipeline query execution latency records for the active user",
 )
-async def get_recent_records(
+def get_recent_records(
     limit: int = 50,
     user_id: str = Depends(get_request_user_id),
 ) -> list[LatencyRecord]:

@@ -12,6 +12,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator, Optional, Sequence, Union
@@ -89,6 +90,7 @@ class DatabaseManager:
         )
 
         self._pg_pool: Optional[psycopg2.pool.ThreadedConnectionPool] = None
+        self._conn_last_ok: dict[int, float] = {}
         self._lock = threading.Lock()
 
         if self.is_postgres:
@@ -152,6 +154,13 @@ class DatabaseManager:
             sep = "&" if "?" in dsn else "?"
             dsn = f"{dsn}{sep}connect_timeout=5"
 
+        if "keepalives" not in dsn:
+            sep = "&" if "?" in dsn else "?"
+            dsn = (
+                f"{dsn}{sep}keepalives=1&keepalives_idle=30"
+                "&keepalives_interval=10&keepalives_count=3"
+            )
+
         try:
             self._pg_pool = psycopg2.pool.ThreadedConnectionPool(
                 minconn=1,
@@ -189,13 +198,18 @@ class DatabaseManager:
         if self.is_postgres:
             assert self._pg_pool is not None, "PostgreSQL connection pool not initialized."
             conn = self._pg_pool.getconn()
+            now_mono = time.monotonic()
+            last_ok = self._conn_last_ok.get(id(conn), 0.0)
+            needs_probe = (now_mono - last_ok) > 30.0
             try:
                 if getattr(conn, "closed", 0) != 0:
                     raise psycopg2.OperationalError("Closed connection")
-                with conn.cursor() as probe_cur:
-                    probe_cur.execute("SELECT 1;")
+                if needs_probe:
+                    with conn.cursor() as probe_cur:
+                        probe_cur.execute("SELECT 1;")
             except Exception as exc:
                 logger.debug("PostgreSQL pool probe failed, recycling connection: %s", exc)
+                self._conn_last_ok.pop(id(conn), None)
                 try:
                     self._pg_pool.putconn(conn, close=True)
                 except Exception as close_exc:
@@ -207,7 +221,9 @@ class DatabaseManager:
                 yield wrapper
                 if getattr(conn, "closed", 0) == 0:
                     wrapper.commit()
+                    self._conn_last_ok[id(conn)] = time.monotonic()
             except Exception:
+                self._conn_last_ok.pop(id(conn), None)
                 if getattr(conn, "closed", 0) == 0:
                     try:
                         wrapper.rollback()
@@ -217,6 +233,7 @@ class DatabaseManager:
             finally:
                 try:
                     if getattr(conn, "closed", 0) != 0:
+                        self._conn_last_ok.pop(id(conn), None)
                         self._pg_pool.putconn(conn, close=True)
                     else:
                         self._pg_pool.putconn(conn)

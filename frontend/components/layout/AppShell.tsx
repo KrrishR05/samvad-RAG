@@ -167,31 +167,55 @@ export function AppShell({
 
   const status = externalStatus ?? kbPipelineStatus;
 
-  // Health check on mount with automatic retry while backend finishes starting up
+  // Health check on mount with transient-blip retry & reconnect recovery
   useEffect(() => {
     let mounted = true;
     let timerId: number | undefined;
+    let consecutiveFailures = 0;
+
+    const schedule = (delayMs: number) => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      timerId = window.setTimeout(check, delayMs);
+    };
+
     const check = () => {
       healthCheck()
         .then((res) => {
-          if (mounted) {
-            const ok = res.status === "healthy";
-            setBackendOnline(ok);
-            if (!ok) {
-              timerId = window.setTimeout(check, 5000);
+          if (!mounted) return;
+          if (res.status === "healthy") {
+            consecutiveFailures = 0;
+            setBackendOnline(true);
+          } else {
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= 2) {
+              setBackendOnline(false);
             }
+            schedule(consecutiveFailures >= 2 ? 5000 : 1500);
           }
         })
         .catch(() => {
-          if (mounted) {
+          if (!mounted) return;
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= 2) {
             setBackendOnline(false);
-            timerId = window.setTimeout(check, 5000);
           }
+          schedule(consecutiveFailures >= 2 ? 5000 : 1500);
         });
     };
+
+    const onReconnect = () => {
+      if (document.visibilityState === "visible") {
+        check();
+      }
+    };
+
     check();
+    window.addEventListener("online", onReconnect);
+    document.addEventListener("visibilitychange", onReconnect);
     return () => {
       mounted = false;
+      window.removeEventListener("online", onReconnect);
+      document.removeEventListener("visibilitychange", onReconnect);
       if (timerId !== undefined) window.clearTimeout(timerId);
     };
   }, []);

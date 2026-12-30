@@ -8,6 +8,7 @@ Run with:  uvicorn app.main:app --reload
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -59,10 +60,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     db = get_db()
     init_database_tables(db)
 
-    await get_runtime().ensure_indexes_ready()
-    yield
-    db.close()
-    logger.info("SAMVAD API shutting down.")
+    async def _warm_indexes() -> None:
+        try:
+            await get_runtime().ensure_indexes_ready()
+        except Exception as exc:
+            logger.warning("Background index warm-up failed: %s", exc)
+
+    # Start index warm-up in the background so Uvicorn begins serving /health
+    # immediately instead of timing out Render health checks on slow free-tier CPUs.
+    warmup_task = asyncio.create_task(_warm_indexes())
+    try:
+        yield
+    finally:
+        if not warmup_task.done():
+            warmup_task.cancel()
+        db.close()
+        logger.info("SAMVAD API shutting down.")
 
 
 def create_app() -> FastAPI:

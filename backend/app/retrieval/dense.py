@@ -7,6 +7,7 @@ cosine search (with optional on-disk persistence under `vector_db_path`).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Optional, Sequence
@@ -50,25 +51,36 @@ class DenseRetriever:
 
     async def build_index(self, chunks: Sequence[DocumentChunk]) -> None:
         """Embed *chunks*, store normalized vectors in memory, and persist if configured."""
-        self._chunks = list(chunks)
-        if not self._chunks:
+        new_chunks = list(chunks)
+        if not new_chunks:
+            self._chunks = []
             self._vectors = None
             if self.persist_dir:
-                self._clear_persisted()
+                await asyncio.to_thread(self._clear_persisted)
             return
 
-        texts = [chunk.text for chunk in self._chunks]
-        fit_fn = getattr(self.embedding_provider, "fit", None)
-        if callable(fit_fn):
-            fit_fn(texts)
+        texts = [chunk.text for chunk in new_chunks]
+        fit_transform_fn = getattr(self.embedding_provider, "fit_and_transform", None)
+        if callable(fit_transform_fn):
+            # Single-pass fit+transform offloaded to a worker thread so the event loop
+            # stays completely responsive to /health probes on constrained CPUs.
+            vectors = await asyncio.to_thread(fit_transform_fn, texts)
+        else:
+            fit_fn = getattr(self.embedding_provider, "fit", None)
+            if callable(fit_fn):
+                await asyncio.to_thread(fit_fn, texts)
+            vectors = await self.embedding_provider.embed_documents(texts)
 
-        vectors = await self.embedding_provider.embed_documents(texts)
-        if vectors.ndim != 2 or vectors.shape[0] != len(self._chunks):
+        if vectors.ndim != 2 or vectors.shape[0] != len(new_chunks):
             raise RetrievalError("Dense index build produced mismatched vector dimensions.")
-        self._vectors = vectors.astype(np.float32)
+
+        new_vectors = vectors.astype(np.float32)
+        # Swap atomically so concurrent retrievers never see mismatched chunks/vectors
+        self._chunks = new_chunks
+        self._vectors = new_vectors
 
         if self.persist_dir:
-            self._save_persisted()
+            await asyncio.to_thread(self._save_persisted_snapshot, new_chunks, new_vectors)
 
     def load_index(self) -> bool:
         """
@@ -104,11 +116,19 @@ class DenseRetriever:
     def _save_persisted(self) -> None:
         if not self.persist_dir or self._vectors is None:
             return
+        self._save_persisted_snapshot(self._chunks, self._vectors)
+
+    def _save_persisted_snapshot(
+        self, chunks: Sequence[DocumentChunk], vectors: np.ndarray
+    ) -> None:
+        if not self.persist_dir:
+            return
         self.persist_dir.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(self.persist_dir / "vectors.npz", vectors=self._vectors)
+        # Uncompressed savez avoids zlib CPU spikes on constrained free-tier containers.
+        np.savez(self.persist_dir / "vectors.npz", vectors=vectors)
         serialized = [
             {"text": chunk.text, "metadata": chunk.metadata.model_dump(mode="json")}
-            for chunk in self._chunks
+            for chunk in chunks
         ]
         (self.persist_dir / "chunks.json").write_text(
             json.dumps(serialized, ensure_ascii=False),

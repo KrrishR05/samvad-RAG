@@ -162,17 +162,17 @@ class SamvadRuntime:
         return self._index_lock
 
     async def ensure_indexes_ready(self) -> None:
-        """Rebuild in-memory/dense indexes if SQLite has chunks not yet indexed in dense."""
-        chunks = self.document_store.get_all_chunks()
+        """Rebuild in-memory/dense indexes if the DB has chunks not yet indexed in dense."""
+        chunks = await asyncio.to_thread(self.document_store.get_all_chunks)
         dense_ok = await self.dense_retriever.health_check()
         if chunks and not dense_ok:
             await self.rebuild_indexes()
 
     async def rebuild_indexes(self) -> int:
-        """Re-index all stored chunks into both Lexical and Dense retrievers."""
+        """Re-index all stored chunks into both Lexical and Dense retrievers off the event loop."""
         async with self.index_lock:
-            chunks = self.document_store.get_all_chunks()
-            self.lexical_retriever.build_index(chunks)
+            chunks = await asyncio.to_thread(self.document_store.get_all_chunks)
+            await asyncio.to_thread(self.lexical_retriever.build_index, chunks)
             await self.dense_retriever.build_index(chunks)
             if self.retrieval_cache is not None:
                 self.retrieval_cache.invalidate()
@@ -196,13 +196,15 @@ class SamvadRuntime:
         Returns:
             (record, duplicate, total_chunks_indexed)
         """
-        loaded = load_document_bytes(
+        loaded = await asyncio.to_thread(
+            load_document_bytes,
             filename=filename,
             raw_bytes=raw_bytes,
             language=language,
             max_bytes=self.settings.max_document_upload_bytes,
         )
-        record, created = self.document_store.register_document(
+        record, created = await asyncio.to_thread(
+            self.document_store.register_document,
             filename=loaded.filename,
             content_hash=loaded.content_hash,
             media_type=loaded.media_type,
@@ -211,11 +213,14 @@ class SamvadRuntime:
             user_id=user_id,
         )
         if not created:
-            user_chunks = len(self.document_store.get_all_chunks(user_id=user_id))
+            user_chunks = len(
+                await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id)
+            )
             return record, True, user_chunks
 
         try:
-            chunks = chunk_text(
+            chunks = await asyncio.to_thread(
+                chunk_text,
                 text=loaded.content,
                 parent_document_id=record.doc_id,
                 strategy=chunk_strategy,
@@ -229,15 +234,24 @@ class SamvadRuntime:
                     c.metadata.extra = {}
                 c.metadata.extra["user_id"] = user_id
 
-            self.document_store.save_chunks(record.doc_id, chunks, user_id=user_id)
+            await asyncio.to_thread(
+                self.document_store.save_chunks, record.doc_id, chunks, user_id=user_id
+            )
             await self.rebuild_indexes()
-            self.document_store.update_status(record.doc_id, DocumentStatus.INDEXED)
-            updated = self.document_store.get_document(record.doc_id, user_id=user_id)
+            await asyncio.to_thread(
+                self.document_store.update_status, record.doc_id, DocumentStatus.INDEXED
+            )
+            updated = await asyncio.to_thread(
+                self.document_store.get_document, record.doc_id, user_id=user_id
+            )
             assert updated is not None
-            user_chunks = len(self.document_store.get_all_chunks(user_id=user_id))
+            user_chunks = len(
+                await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id)
+            )
             return updated, False, user_chunks
         except Exception as exc:
-            self.document_store.update_status(
+            await asyncio.to_thread(
+                self.document_store.update_status,
                 record.doc_id,
                 DocumentStatus.FAILED,
                 error_message=str(exc),
@@ -247,12 +261,18 @@ class SamvadRuntime:
     async def delete_document(
         self, doc_id: str, user_id: Optional[str] = None
     ) -> tuple[bool, int]:
-        """Delete a document and rebuild active indexes."""
-        deleted = self.document_store.delete_document(doc_id, user_id=user_id)
+        """Delete a document and rebuild active indexes off the event loop."""
+        deleted = await asyncio.to_thread(
+            self.document_store.delete_document, doc_id, user_id=user_id
+        )
         if not deleted:
             return False, 0
         total_remaining = await self.rebuild_indexes()
-        user_remaining = len(self.document_store.get_all_chunks(user_id=user_id)) if user_id else total_remaining
+        user_remaining = (
+            len(await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id))
+            if user_id
+            else total_remaining
+        )
         return True, user_remaining
 
 

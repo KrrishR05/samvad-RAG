@@ -178,7 +178,7 @@ async def upload_document(
     response_model=DocumentListResponse,
     summary="List indexed and registered documents",
 )
-async def list_documents(
+def list_documents(
     user_id: str = Depends(get_request_user_id),
 ) -> DocumentListResponse:
     runtime = get_runtime()
@@ -216,7 +216,7 @@ async def delete_document(
     response_model=DocumentChunksResponse,
     summary="List all chunks associated with a specific document",
 )
-async def get_document_chunks(
+def get_document_chunks(
     doc_id: str,
     user_id: str = Depends(get_request_user_id),
 ) -> DocumentChunksResponse:
@@ -245,7 +245,7 @@ async def get_document_chunks(
     response_model=PipelineStatusResponse,
     summary="Inspect live configured backend pipeline capabilities",
 )
-async def get_pipeline_status(
+def get_pipeline_status(
     request: Request,
     user_id: str = Depends(get_request_user_id),
     auth_user_id: Optional[str] = Depends(get_optional_authenticated_user_id),

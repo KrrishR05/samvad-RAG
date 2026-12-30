@@ -108,21 +108,37 @@ class LocalTfidfSVDProvider:
         self._svd: Optional[TruncatedSVD] = None
         self._is_fitted = False
 
-    def fit(self, texts: Sequence[str]) -> None:
-        if not texts:
-            self._is_fitted = False
-            return
+    def _fit_transform_internal(self, texts: Sequence[str]) -> np.ndarray:
         tfidf = self._vectorizer.fit_transform(texts)
         n_samples, n_features = tfidf.shape
         n_components = min(self._target_dimension, max(1, min(n_samples, n_features) - 1))
         if n_components >= 1 and min(n_samples, n_features) > 1:
-            self._svd = TruncatedSVD(n_components=n_components, random_state=42)
-            self._svd.fit(tfidf)
+            self._svd = TruncatedSVD(
+                n_components=n_components,
+                algorithm="randomized",
+                n_iter=3,
+                random_state=42,
+            )
+            dense = self._svd.fit_transform(tfidf)
             self.dimension = n_components
         else:
             self._svd = None
+            dense = tfidf.toarray()
             self.dimension = int(n_features)
         self._is_fitted = True
+        return _l2_normalize_rows(np.asarray(dense, dtype=np.float32))
+
+    def fit(self, texts: Sequence[str]) -> None:
+        if not texts:
+            self._is_fitted = False
+            return
+        self._fit_transform_internal(texts)
+
+    def fit_and_transform(self, texts: Sequence[str]) -> np.ndarray:
+        if not texts:
+            self._is_fitted = False
+            return np.zeros((0, self.dimension), dtype=np.float32)
+        return self._fit_transform_internal(texts)
 
     async def embed_documents(self, texts: Sequence[str]) -> np.ndarray:
         if not texts:
