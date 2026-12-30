@@ -80,7 +80,12 @@ class DenseRetriever:
         self._vectors = new_vectors
 
         if self.persist_dir:
-            await asyncio.to_thread(self._save_persisted_snapshot, new_chunks, new_vectors)
+            from app.core.config import get_settings
+
+            # Ephemeral free-tier production disks wipe on restart; skipping redundant
+            # full-corpus JSON serialization saves transient RAM during indexing.
+            if get_settings().environment.value != "production":
+                await asyncio.to_thread(self._save_persisted_snapshot, new_chunks, new_vectors)
 
     def load_index(self) -> bool:
         """

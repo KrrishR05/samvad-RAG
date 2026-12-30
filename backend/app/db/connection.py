@@ -164,7 +164,7 @@ class DatabaseManager:
         try:
             self._pg_pool = psycopg2.pool.ThreadedConnectionPool(
                 minconn=1,
-                maxconn=20,
+                maxconn=5,
                 dsn=dsn,
             )
             # Verify connectivity

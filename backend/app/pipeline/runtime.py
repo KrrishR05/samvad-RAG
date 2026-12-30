@@ -8,6 +8,8 @@ EmbeddingProvider, optional LLMGenerator, and PipelineOrchestrator together.
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import gc
 from pathlib import Path
 from typing import Optional
 
@@ -176,8 +178,15 @@ class SamvadRuntime:
             await self.dense_retriever.build_index(chunks)
             if self.retrieval_cache is not None:
                 self.retrieval_cache.invalidate()
-            logger.info("Rebuilt lexical and dense indexes (%d chunks).", len(chunks))
-            return len(chunks)
+            count = len(chunks)
+            del chunks
+            gc.collect()
+            try:
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except Exception:
+                pass
+            logger.info("Rebuilt lexical and dense indexes (%d chunks).", count)
+            return count
 
     async def ingest_document(
         self,
