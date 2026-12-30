@@ -895,7 +895,7 @@ export default function ResearchWorkspacePage() {
                           Upload Documents to Index
                         </p>
                         <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                          PDF, DOCX, Markdown, TXT, HTML, and JSON supported.
+                          PDF, DOCX, Markdown, TXT, HTML, JSON, JSONL, and CSV supported.
                         </p>
                       </div>
                     </div>

@@ -396,7 +396,7 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept=".txt,.md,.markdown,.pdf,.docx,.html,.htm,.json"
+                accept=".txt,.md,.markdown,.pdf,.docx,.html,.htm,.json,.jsonl,.ndjson,.csv,.tsv"
                 onChange={(e) => handleFiles(e.target.files)}
                 className="hidden"
               />
@@ -409,7 +409,7 @@ The propulsion module continues to operate in lunar orbit carrying the SHAPE (Sp
                   : "Drop scientific documents here or click to browse"}
               </p>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 font-mono-tech">
-                Supports PDF, DOCX, TXT, Markdown, HTML, JSON &middot; SHA-256 deduplicated &middot; Auto Indic Tokenization
+                Supports PDF, DOCX, TXT, Markdown, HTML, JSON, JSONL, CSV &middot; SHA-256 deduplicated &middot; Auto Indic Tokenization
               </p>
             </div>
 

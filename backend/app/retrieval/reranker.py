@@ -18,6 +18,7 @@ import httpx
 from app.core.config import Settings
 from app.core.errors import ConfigurationError, RetrievalError
 from app.pipeline.interfaces import ScoredChunk
+from app.retrieval.lexical import tokenize_unicode
 
 
 class LexicalAlignmentReranker:
@@ -39,7 +40,7 @@ class LexicalAlignmentReranker:
         if not candidates:
             return []
 
-        query_tokens = [t.lower() for t in re.findall(r"\w+", query) if len(t) > 1]
+        query_tokens = [t for t in tokenize_unicode(query) if len(t) > 1]
         if not query_tokens:
             return list(candidates[:top_k])
 
@@ -53,15 +54,17 @@ class LexicalAlignmentReranker:
 
         for candidate in candidates:
             text_lower = candidate.text.lower()
-            text_tokens = re.findall(r"\w+", text_lower)
+            text_tokens = tokenize_unicode(text_lower)
             text_len = max(len(text_tokens), 1)
+            normalized_phrase_text = " ".join(text_tokens)
 
             # 1. Term Coverage Ratio
             matched_tokens = {t for t in query_tokens if t in text_lower}
             coverage_score = len(matched_tokens) / num_query_tokens if num_query_tokens > 0 else 0.0
 
-            # 2. Bigram / Phrase Proximity Score
-            matched_bigrams = sum(1 for bg in query_bigrams if bg in text_lower)
+            # 2. Bigram / Phrase Proximity Score (punctuation-agnostic so table/CSV/JSON
+            # separators like `|` or `:` never break adjacent `<key> <value>` matches)
+            matched_bigrams = sum(1 for bg in query_bigrams if bg in normalized_phrase_text)
             bigram_score = (
                 matched_bigrams / len(query_bigrams) if query_bigrams else 0.0
             )
@@ -74,8 +77,10 @@ class LexicalAlignmentReranker:
                     earliest_pos = min(earliest_pos, pos)
             position_score = 1.0 / (1.0 + math.log1p(earliest_pos))
 
-            # 4. Length Penalty (dampens overly short or sparse chunks)
-            length_norm = min(1.0, text_len / 40.0)
+            # 4. Length Normalization (mildly favors richer passages while never crushing
+            # concise exact-match facts like single CSV rows, JSON records, or short docs
+            # below the confidence threshold)
+            length_norm = min(1.0, max(0.35, text_len / 20.0))
 
             composite_score = (
                 (self.coverage_weight * coverage_score)

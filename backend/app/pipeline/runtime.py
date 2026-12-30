@@ -222,10 +222,13 @@ class SamvadRuntime:
             user_id=user_id,
         )
         if not created:
-            user_chunks = len(
-                await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id)
-            )
-            return record, True, user_chunks
+            # If a prior upload crashed or failed with 0 chunks, retry indexing
+            # instead of trapping the user behind a permanent duplicate skip.
+            if record.status != DocumentStatus.FAILED and record.chunk_count > 0:
+                user_chunks = len(
+                    await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id)
+                )
+                return record, True, user_chunks
 
         try:
             chunks = await asyncio.to_thread(
