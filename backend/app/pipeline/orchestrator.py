@@ -82,13 +82,24 @@ def _score_to_level(score: Optional[float]) -> Optional[ConfidenceLevel]:
     return ConfidenceLevel.LOW
 
 
-_FOLLOWUP_RE = re.compile(
+_PURE_FOLLOWUP_RE = re.compile(
     r"\b(explain\s+(more|in\s+detail)|more\s+in\s+detail|more\s+detail|in\s+detail|elaborate|tell\s+me\s+more|"
     r"expand\s+on|go\s+deeper|summarize\s+(it|this|that|our\s+chat|conversation)|how\s+exactly|what\s+did\s+(you|we)|"
-    r"why|how\s+does\s+(it|this|that)|what\s+about\s+(it|this|that|them)|give\s+(me\s+)?examples?|"
-    r"earlier|previously|before|discussed|talked\s+about|mentioned|it|this|that|they|them|those|above|previous)\b",
+    r"what\s+about\s+(it|this|that|them)|give\s+(me\s+)?examples?|"
+    r"earlier|previously|before|discussed|talked\s+about|mentioned|above|previous)\b",
     re.IGNORECASE,
 )
+
+_ANAPHORA_RE = re.compile(r"\b(it|its|this|that|they|them|those|these)\b", re.IGNORECASE)
+
+_FOLLOWUP_STOPWORDS = frozenset({
+    "explain", "more", "detail", "details", "elaborate", "exactly",
+    "does", "what", "whats", "about", "earlier", "previously", "before",
+    "discussed", "mentioned", "talked", "tell", "give", "example",
+    "examples", "this", "that", "they", "them", "those", "these", "above",
+    "previous", "with", "from", "have", "were", "will", "would", "could",
+    "should", "which", "when", "where", "there", "their", "also", "just",
+})
 
 
 def _extract_topic_words(text: str) -> set[str]:
@@ -97,26 +108,27 @@ def _extract_topic_words(text: str) -> set[str]:
 
 def _contextualize_query(query: str, history: Optional[Sequence[Any]]) -> tuple[str, bool, Optional[str]]:
     """
-    If *query* is a conversational follow-up or references something discussed earlier
-    in the same session, enrich the retrieval query with the matching prior turn's topic.
-    Returns (effective_query, was_contextualized, matched_history_summary).
+    If *query* is a genuine conversational follow-up referring to an earlier turn
+    in the same session, enrich the retrieval query with that prior turn's topic.
+
+    Standalone questions introducing a new topic (e.g. "what is demandbase" or
+    "what is demandbase what does it do") are NOT hijacked by unrelated prior turns.
     """
     if not history:
         return query, False, None
 
     turns = list(history)
     words = query.strip().split()
-    q_topic_words = _extract_topic_words(query) - {
-        "explain", "more", "detail", "details", "elaborate", "exactly",
-        "does", "what", "about", "earlier", "previously", "before",
-        "discussed", "mentioned", "talked", "tell", "give", "example",
-        "examples", "this", "that", "they", "them", "those", "above", "previous",
-    }
-    is_followup = len(words) <= 7 or bool(_FOLLOWUP_RE.search(query))
-    if not is_followup:
+    q_topic_words = _extract_topic_words(query) - _FOLLOWUP_STOPWORDS
+    has_explicit_followup = bool(_PURE_FOLLOWUP_RE.search(query))
+    has_anaphora = bool(_ANAPHORA_RE.search(query))
+    is_pure_elliptical = len(words) <= 2 and not q_topic_words
+
+    if not (has_explicit_followup or has_anaphora or is_pure_elliptical):
         return query, False, None
 
-    # First check if the follow-up references keywords from an earlier turn in the same session
+    # Only match a prior turn when topic words overlap, so a brand-new question
+    # like "what is demandbase what does it do" never inherits an unrelated "hi" turn.
     best_turn = None
     best_overlap = 0
     if q_topic_words:
@@ -129,8 +141,11 @@ def _contextualize_query(query: str, history: Optional[Sequence[Any]]) -> tuple[
                 best_overlap = overlap
                 best_turn = turn
 
-    # Fall back to the most recent substantive turn in the session
-    if best_turn is None:
+        if best_turn is None and not has_explicit_followup:
+            return query, False, None
+
+    # Fall back to the most recent substantive turn only for pure follow-ups
+    if best_turn is None and (has_explicit_followup or is_pure_elliptical):
         for turn in reversed(turns):
             prev_q = getattr(turn, "query", None) or (turn.get("query") if isinstance(turn, dict) else "") or ""
             if prev_q.strip():
@@ -536,11 +551,26 @@ class PipelineOrchestrator:
         else:
             retrieval_k = cfg.retrieval_top_k
 
-        # Expand candidate fetch when multi-tenant filtering is active so other users'
-        # chunks cannot crowd out the active user's top_k results.
-        fetch_k = max(retrieval_k * 4, 30) if user_id else retrieval_k
+        # Filter by user_id *inside* retrievers and cache so one user with a large
+        # corpus can never crowd out another user's top_k results or pollute cache.
+        retriever_supports_user = False
+        if user_id:
+            try:
+                sig = inspect.signature(active_retriever.retrieve)
+                retriever_supports_user = "user_id" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD
+                    for p in sig.parameters.values()
+                )
+            except (TypeError, ValueError):
+                retriever_supports_user = False
 
-        # Check retrieval cache (Phase 6 — M6.2)
+        fetch_k = (
+            retrieval_k
+            if (not user_id or retriever_supports_user)
+            else max(retrieval_k * 4, 30)
+        )
+
+        # Check retrieval cache (Phase 6 — M6.2), scoped strictly by user_id
         cache_hit = False
         raw_chunks: Optional[list[ScoredChunk]] = None
         if self.retrieval_cache is not None and getattr(cfg, "enable_retrieval_cache", True):
@@ -549,18 +579,24 @@ class PipelineOrchestrator:
                 language=analyzed.language,
                 strategy=chosen_key,
                 top_k=fetch_k,
+                user_id=user_id,
             )
             if cached_res is not None:
                 raw_chunks = cached_res
                 cache_hit = True
 
         if raw_chunks is None:
+            ret_kwargs: dict[str, Any] = {
+                "top_k": fetch_k,
+                "language": analyzed.language,
+            }
+            if user_id and retriever_supports_user:
+                ret_kwargs["user_id"] = user_id
             raw_chunks = list(
                 await asyncio.wait_for(
                     active_retriever.retrieve(
                         analyzed.processed_text,
-                        top_k=fetch_k,
-                        language=analyzed.language,
+                        **ret_kwargs,
                     ),
                     timeout=stage_timeout,
                 )
@@ -572,6 +608,7 @@ class PipelineOrchestrator:
                     strategy=chosen_key,
                     top_k=fetch_k,
                     results=raw_chunks,
+                    user_id=user_id,
                 )
 
         # Enforce multi-tenant document isolation: only evaluate evidence belonging to this user

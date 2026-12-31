@@ -42,6 +42,21 @@ def tokenize_unicode(text: str) -> list[str]:
     return tokens
 
 
+def _chunk_belongs_to_user(chunk: DocumentChunk, user_id: Optional[str]) -> bool:
+    if not user_id:
+        return True
+    meta = getattr(chunk, "metadata", None)
+    if not meta:
+        return False
+    extra = getattr(meta, "extra", None) or {}
+    chunk_uid = extra.get("user_id")
+    if chunk_uid == user_id:
+        return True
+    if not chunk_uid and user_id == "usr_samvad_default":
+        return True
+    return False
+
+
 class LexicalRetriever:
     """
     In-memory Okapi BM25 retriever built over DocumentChunks.
@@ -101,6 +116,7 @@ class LexicalRetriever:
         query: str,
         top_k: int = 10,
         language: Optional[str] = None,
+        user_id: Optional[str] = None,
     ) -> Sequence[ScoredChunk]:
         """Score indexed chunks against *query* using Okapi BM25."""
         if top_k <= 0:
@@ -129,6 +145,8 @@ class LexicalRetriever:
         scored: list[tuple[float, int]] = []
 
         for idx, chunk in enumerate(self._chunks):
+            if not _chunk_belongs_to_user(chunk, user_id):
+                continue
             if language and chunk.metadata.language and chunk.metadata.language != language:
                 continue
 

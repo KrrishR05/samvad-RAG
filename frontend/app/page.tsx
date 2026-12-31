@@ -137,7 +137,7 @@ export default function ResearchWorkspacePage() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [sessionsHydrated, setSessionsHydrated] = useState(false);
 
-  const { pipelineStatus } = useKnowledgeBase();
+  const { pipelineStatus, totalDocuments, totalChunks } = useKnowledgeBase();
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectedTurnId, setInspectedTurnId] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<"evidence" | "pipeline">(
@@ -814,16 +814,29 @@ export default function ResearchWorkspacePage() {
       pipelineStatus={pipelineStatus}
       headerActions={
         <div className="flex items-center gap-2">
-          {pipelineStatus && (
-            <Link
-              href="/documents"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono-tech bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] transition-colors"
-            >
-              <span suppressHydrationWarning>{pipelineStatus.indexed_documents} docs</span>
-              <span className="text-[var(--text-muted)]">/</span>
-              <span suppressHydrationWarning>{pipelineStatus.indexed_chunks} chunks</span>
-            </Link>
-          )}
+          {pipelineStatus && (() => {
+            const indexedDocs = pipelineStatus.indexed_documents;
+            const indexedChunks = Math.max(pipelineStatus.indexed_chunks, totalChunks);
+            const hasUnindexed = totalDocuments > indexedDocs;
+            const docLabel = hasUnindexed
+              ? `${indexedDocs}/${totalDocuments} docs`
+              : `${indexedDocs} docs`;
+            return (
+              <Link
+                href="/documents"
+                title={
+                  hasUnindexed
+                    ? `${totalDocuments - indexedDocs} document(s) pending or failed indexing — click to inspect Knowledge Base`
+                    : `${indexedDocs} indexed document(s), ${indexedChunks} searchable chunk(s)`
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono-tech bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] transition-colors"
+              >
+                <span suppressHydrationWarning>{docLabel}</span>
+                <span className="text-[var(--text-muted)]">/</span>
+                <span suppressHydrationWarning>{indexedChunks} chunks</span>
+              </Link>
+            );
+          })()}
           <button
             type="button"
             onClick={() => setInspectorOpen((prev) => !prev)}

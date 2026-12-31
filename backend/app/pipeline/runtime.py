@@ -180,12 +180,20 @@ class SamvadRuntime:
                 self.retrieval_cache.invalidate()
             count = len(chunks)
             del chunks
+            promoted = await asyncio.to_thread(self.document_store.promote_processed_to_indexed)
             gc.collect()
             try:
                 ctypes.CDLL("libc.so.6").malloc_trim(0)
             except Exception:
                 pass
-            logger.info("Rebuilt lexical and dense indexes (%d chunks).", count)
+            if promoted:
+                logger.info(
+                    "Rebuilt lexical and dense indexes (%d chunks; promoted %d processed docs to indexed).",
+                    count,
+                    promoted,
+                )
+            else:
+                logger.info("Rebuilt lexical and dense indexes (%d chunks).", count)
             return count
 
     async def ingest_document(

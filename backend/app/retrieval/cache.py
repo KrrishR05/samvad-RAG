@@ -53,11 +53,13 @@ class RetrievalCache:
         language: Optional[str],
         strategy: str,
         top_k: int,
+        user_id: Optional[str] = None,
     ) -> str:
         norm_q = _normalize_cache_key_text(query)
         norm_lang = (language or "").strip().lower()
         norm_strat = strategy.strip().lower()
-        raw = f"{norm_q}::{norm_lang}::{norm_strat}::{top_k}"
+        norm_user = (user_id or "").strip()
+        raw = f"{norm_user}::{norm_q}::{norm_lang}::{norm_strat}::{top_k}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def get(
@@ -66,9 +68,10 @@ class RetrievalCache:
         language: Optional[str],
         strategy: str,
         top_k: int,
+        user_id: Optional[str] = None,
     ) -> Optional[list[ScoredChunk]]:
         """Retrieve cached candidates if present and not expired."""
-        key = self._make_key(query, language, strategy, top_k)
+        key = self._make_key(query, language, strategy, top_k, user_id=user_id)
         now = time.perf_counter()
 
         with self._lock:
@@ -106,9 +109,10 @@ class RetrievalCache:
         strategy: str,
         top_k: int,
         results: Sequence[ScoredChunk],
+        user_id: Optional[str] = None,
     ) -> None:
         """Store retrieval results in the cache."""
-        key = self._make_key(query, language, strategy, top_k)
+        key = self._make_key(query, language, strategy, top_k, user_id=user_id)
         now = time.perf_counter()
 
         with self._lock:

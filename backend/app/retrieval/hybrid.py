@@ -9,6 +9,7 @@ failing honestly if no configured retriever succeeds.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import Optional, Sequence
 
 from app.core.errors import RetrievalError
@@ -46,6 +47,7 @@ class HybridRetriever:
         query: str,
         top_k: int = 10,
         language: Optional[str] = None,
+        user_id: Optional[str] = None,
     ) -> Sequence[ScoredChunk]:
         """Run dense and lexical retrieval concurrently and fuse via weighted RRF."""
         if top_k <= 0:
@@ -63,8 +65,22 @@ class HybridRetriever:
         if not legs:
             return []
 
+        def _invoke_leg(leg: Retriever):
+            kwargs: dict[str, object] = {"top_k": candidate_k, "language": language}
+            if user_id is not None:
+                try:
+                    sig = inspect.signature(leg.retrieve)
+                    if "user_id" in sig.parameters or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD
+                        for p in sig.parameters.values()
+                    ):
+                        kwargs["user_id"] = user_id
+                except (TypeError, ValueError):
+                    pass
+            return leg.retrieve(query, **kwargs)
+
         raw_results = await asyncio.gather(
-            *(leg.retrieve(query, top_k=candidate_k, language=language) for _, _, leg in legs),
+            *(_invoke_leg(leg) for _, _, leg in legs),
             return_exceptions=True,
         )
 

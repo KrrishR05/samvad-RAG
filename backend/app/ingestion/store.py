@@ -244,6 +244,20 @@ class DocumentStore:
                 (status.value, error_message, now, doc_id),
             )
 
+    def promote_processed_to_indexed(self) -> int:
+        """Promote any PROCESSED documents that already have stored chunks to INDEXED."""
+        now = self._now_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE documents
+                SET status = ?, error_message = NULL, updated_at = ?
+                WHERE status = ? AND chunk_count > 0
+                """,
+                (DocumentStatus.INDEXED.value, now, DocumentStatus.PROCESSED.value),
+            )
+            return cur.rowcount
+
     def list_documents(self, user_id: Optional[str] = None) -> list[DocumentRecord]:
         with self._connect() as conn:
             if user_id:

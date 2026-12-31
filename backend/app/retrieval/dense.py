@@ -153,6 +153,7 @@ class DenseRetriever:
         query: str,
         top_k: int = 10,
         language: Optional[str] = None,
+        user_id: Optional[str] = None,
     ) -> Sequence[ScoredChunk]:
         """Return top-k chunks ranked by cosine similarity against *query*."""
         if top_k <= 0:
@@ -171,6 +172,13 @@ class DenseRetriever:
         scored: list[tuple[float, int]] = []
         for idx, sim in enumerate(similarities.tolist()):
             chunk = self._chunks[idx]
+            if user_id:
+                extra = getattr(chunk.metadata, "extra", None) or {}
+                chunk_uid = extra.get("user_id")
+                if chunk_uid != user_id and not (
+                    not chunk_uid and user_id == "usr_samvad_default"
+                ):
+                    continue
             if language and chunk.metadata.language and chunk.metadata.language != language:
                 continue
             if sim > self.min_score:

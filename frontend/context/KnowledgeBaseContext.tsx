@@ -163,6 +163,21 @@ export function KnowledgeBaseProvider({
     void fetchKnowledgeBase(false);
   }, [currentUserId, fetchKnowledgeBase]);
 
+  // Keep workspace header counts fresh when returning to the tab / reconnecting
+  useEffect(() => {
+    const onRefresh = () => {
+      if (document.visibilityState === "visible") {
+        void fetchKnowledgeBase(true);
+      }
+    };
+    window.addEventListener("focus", onRefresh);
+    document.addEventListener("visibilitychange", onRefresh);
+    return () => {
+      window.removeEventListener("focus", onRefresh);
+      document.removeEventListener("visibilitychange", onRefresh);
+    };
+  }, [fetchKnowledgeBase]);
+
   const upload = useCallback(
     async (
       file: File,
@@ -174,8 +189,8 @@ export function KnowledgeBaseProvider({
       }
     ): Promise<DocumentUploadResponse> => {
       const res = await uploadDocument(file, options);
-      // Background re-fetch to keep counts and status synchronized
-      void fetchKnowledgeBase(true);
+      // Await refresh so Workspace header & Knowledge Base counts stay strictly in sync
+      await fetchKnowledgeBase(true);
       return res;
     },
     [fetchKnowledgeBase]
@@ -187,11 +202,11 @@ export function KnowledgeBaseProvider({
       setDocuments((prev) => prev.filter((d) => d.doc_id !== docId));
       try {
         await deleteDocument(docId);
-        void fetchKnowledgeBase(true);
+        await fetchKnowledgeBase(true);
         return true;
       } catch (err) {
         // Rollback on failure
-        void fetchKnowledgeBase(true);
+        await fetchKnowledgeBase(true);
         throw err;
       }
     },
