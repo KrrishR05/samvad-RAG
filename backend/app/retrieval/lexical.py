@@ -8,13 +8,30 @@ to the canonical Retriever protocol.
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from collections import Counter
+from pathlib import Path
 from typing import Optional, Sequence
 
 from app.ingestion.chunker import DocumentChunk
 from app.pipeline.interfaces import ScoredChunk
 from app.retrieval.spell_corrector import find_best_vocab_match
+
+_SEP_RE = re.compile(r"[_\-\.]+")
+
+
+def chunk_filename_stem(chunk: DocumentChunk) -> str:
+    """Return a clean searchable filename stem (without extension) if present in metadata."""
+    meta = getattr(chunk, "metadata", None)
+    if not meta:
+        return ""
+    extra = getattr(meta, "extra", None) or {}
+    raw_name = extra.get("filename") or extra.get("doc_filename") or ""
+    if not raw_name or not isinstance(raw_name, str):
+        return ""
+    stem = Path(raw_name).stem
+    return _SEP_RE.sub(" ", stem).strip()
 
 
 def tokenize_unicode(text: str) -> list[str]:
@@ -83,33 +100,92 @@ class LexicalRetriever:
         self._chunks: list[DocumentChunk] = []
         self._doc_freqs: list[Counter[str]] = []
         self._doc_lens: list[int] = []
+        self._df: Counter[str] = Counter()
         self._idf: dict[str, float] = {}
         self._avgdl: float = 0.0
 
         if chunks:
             self.build_index(chunks)
 
-    def build_index(self, chunks: Sequence[DocumentChunk]) -> None:
-        """Index (or re-index) a sequence of DocumentChunks for BM25 scoring."""
-        self._chunks = list(chunks)
-        self._doc_freqs = []
-        self._doc_lens = []
-        df: Counter[str] = Counter()
+    def _chunk_tokens(self, chunk: DocumentChunk) -> list[str]:
+        stem = chunk_filename_stem(chunk)
+        combined = f"{stem}\n{chunk.text}" if stem else chunk.text
+        return tokenize_unicode(combined)
 
-        for chunk in self._chunks:
-            tokens = tokenize_unicode(chunk.text)
-            tf = Counter(tokens)
-            self._doc_freqs.append(tf)
-            self._doc_lens.append(len(tokens))
-            for term in tf:
-                df[term] += 1
-
+    def _recompute_stats(self) -> None:
         n = len(self._chunks)
         self._avgdl = (sum(self._doc_lens) / n) if n > 0 else 0.0
         self._idf = {
             term: math.log(1.0 + (n - freq + 0.5) / (freq + 0.5))
-            for term, freq in df.items()
+            for term, freq in self._df.items()
         }
+
+    def build_index(self, chunks: Sequence[DocumentChunk]) -> None:
+        """Index (or re-index) a sequence of DocumentChunks for BM25 scoring."""
+        new_chunks = list(chunks)
+        new_doc_freqs: list[Counter[str]] = []
+        new_doc_lens: list[int] = []
+        df: Counter[str] = Counter()
+
+        for chunk in new_chunks:
+            tokens = self._chunk_tokens(chunk)
+            tf = Counter(tokens)
+            new_doc_freqs.append(tf)
+            new_doc_lens.append(len(tokens))
+            for term in tf:
+                df[term] += 1
+
+        self._chunks = new_chunks
+        self._doc_freqs = new_doc_freqs
+        self._doc_lens = new_doc_lens
+        self._df = df
+        self._recompute_stats()
+
+    def add_chunks(self, chunks: Sequence[DocumentChunk]) -> None:
+        """Incrementally append *chunks* to the BM25 index without re-tokenizing existing chunks."""
+        new_items = list(chunks)
+        if not new_items:
+            return
+        for chunk in new_items:
+            tokens = self._chunk_tokens(chunk)
+            tf = Counter(tokens)
+            self._chunks.append(chunk)
+            self._doc_freqs.append(tf)
+            self._doc_lens.append(len(tokens))
+            for term in tf:
+                self._df[term] += 1
+        self._recompute_stats()
+
+    def remove_document(self, doc_id: str) -> int:
+        """Incrementally remove all chunks belonging to *doc_id* without re-tokenizing survivors."""
+        if not self._chunks:
+            return 0
+        kept_chunks: list[DocumentChunk] = []
+        kept_tfs: list[Counter[str]] = []
+        kept_lens: list[int] = []
+        removed = 0
+
+        for chunk, tf, dl in zip(self._chunks, self._doc_freqs, self._doc_lens):
+            parent_id = getattr(getattr(chunk, "metadata", None), "parent_document_id", None)
+            if parent_id == doc_id:
+                removed += 1
+                for term in tf:
+                    new_count = self._df[term] - 1
+                    if new_count <= 0:
+                        self._df.pop(term, None)
+                    else:
+                        self._df[term] = new_count
+            else:
+                kept_chunks.append(chunk)
+                kept_tfs.append(tf)
+                kept_lens.append(dl)
+
+        if removed:
+            self._chunks = kept_chunks
+            self._doc_freqs = kept_tfs
+            self._doc_lens = kept_lens
+            self._recompute_stats()
+        return removed
 
     async def retrieve(
         self,

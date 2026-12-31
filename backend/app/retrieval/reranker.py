@@ -18,7 +18,7 @@ import httpx
 from app.core.config import Settings
 from app.core.errors import ConfigurationError, RetrievalError
 from app.pipeline.interfaces import ScoredChunk
-from app.retrieval.lexical import tokenize_unicode
+from app.retrieval.lexical import chunk_filename_stem, tokenize_unicode
 
 
 class LexicalAlignmentReranker:
@@ -53,7 +53,9 @@ class LexicalAlignmentReranker:
         scored_candidates: list[tuple[float, ScoredChunk]] = []
 
         for candidate in candidates:
-            text_lower = candidate.text.lower()
+            fname_stem = chunk_filename_stem(candidate)
+            combined_text = f"{fname_stem}\n{candidate.text}" if fname_stem else candidate.text
+            text_lower = combined_text.lower()
             text_tokens = tokenize_unicode(text_lower)
             text_len = max(len(text_tokens), 1)
             normalized_phrase_text = " ".join(text_tokens)

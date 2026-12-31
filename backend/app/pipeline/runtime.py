@@ -233,8 +233,8 @@ class SamvadRuntime:
             # If a prior upload crashed or failed with 0 chunks, retry indexing
             # instead of trapping the user behind a permanent duplicate skip.
             if record.status != DocumentStatus.FAILED and record.chunk_count > 0:
-                user_chunks = len(
-                    await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id)
+                user_chunks = await asyncio.to_thread(
+                    self.document_store.count_chunks, user_id=user_id
                 )
                 return record, True, user_chunks
 
@@ -248,16 +248,36 @@ class SamvadRuntime:
                 chunk_overlap=chunk_overlap,
                 language=loaded.language,
             )
-            # Attach user_id to metadata extra
+            # Attach user_id and source filename so tiny files (e.g. "PU Hackathon password.txt")
+            # remain discoverable even when the filename terms aren't repeated in the file body.
             for c in chunks:
                 if c.metadata.extra is None:
                     c.metadata.extra = {}
                 c.metadata.extra["user_id"] = user_id
+                c.metadata.extra["filename"] = loaded.filename
 
             await asyncio.to_thread(
                 self.document_store.save_chunks, record.doc_id, chunks, user_id=user_id
             )
-            await self.rebuild_indexes()
+
+            # Fast incremental index update (milliseconds instead of rebuilding all 9,500+
+            # chunks across all users for 3 minutes on Render's 0.1 vCPU!).
+            async with self.index_lock:
+                # Clear any prior stale entries for this doc_id on retry
+                self.lexical_retriever.remove_document(record.doc_id)
+                await self.dense_retriever.remove_document(record.doc_id)
+
+                if self.dense_retriever._vectors is not None and self.lexical_retriever._chunks:
+                    await asyncio.to_thread(self.lexical_retriever.add_chunks, chunks)
+                    await self.dense_retriever.add_chunks(chunks)
+                else:
+                    all_chunks = await asyncio.to_thread(self.document_store.get_all_chunks)
+                    await asyncio.to_thread(self.lexical_retriever.build_index, all_chunks)
+                    await self.dense_retriever.build_index(all_chunks)
+                    del all_chunks
+                if self.retrieval_cache is not None:
+                    self.retrieval_cache.invalidate()
+
             await asyncio.to_thread(
                 self.document_store.update_status, record.doc_id, DocumentStatus.INDEXED
             )
@@ -265,8 +285,14 @@ class SamvadRuntime:
                 self.document_store.get_document, record.doc_id, user_id=user_id
             )
             assert updated is not None
-            user_chunks = len(
-                await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id)
+            user_chunks = await asyncio.to_thread(
+                self.document_store.count_chunks, user_id=user_id
+            )
+            logger.info(
+                "Indexed document '%s' (%s, %d chunks) incrementally.",
+                loaded.filename,
+                record.doc_id,
+                len(chunks),
             )
             return updated, False, user_chunks
         except Exception as exc:
@@ -281,17 +307,19 @@ class SamvadRuntime:
     async def delete_document(
         self, doc_id: str, user_id: Optional[str] = None
     ) -> tuple[bool, int]:
-        """Delete a document and rebuild active indexes off the event loop."""
+        """Delete a document and incrementally prune it from active indexes in milliseconds."""
         deleted = await asyncio.to_thread(
             self.document_store.delete_document, doc_id, user_id=user_id
         )
         if not deleted:
             return False, 0
-        total_remaining = await self.rebuild_indexes()
-        user_remaining = (
-            len(await asyncio.to_thread(self.document_store.get_all_chunks, user_id=user_id))
-            if user_id
-            else total_remaining
+        async with self.index_lock:
+            self.lexical_retriever.remove_document(doc_id)
+            await self.dense_retriever.remove_document(doc_id)
+            if self.retrieval_cache is not None:
+                self.retrieval_cache.invalidate()
+        user_remaining = await asyncio.to_thread(
+            self.document_store.count_chunks, user_id=user_id
         )
         return True, user_remaining
 

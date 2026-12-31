@@ -51,11 +51,18 @@ def build_evidence_messages(
     for idx, chunk in enumerate(context, start=1):
         lang_attr = (chunk.metadata.language if chunk.metadata else None) or "unknown"
         doc_attr = (chunk.metadata.parent_document_id if chunk.metadata else None) or chunk.chunk_id
+        extra = (getattr(chunk.metadata, "extra", None) or {}) if chunk.metadata else {}
+        raw_fname = extra.get("filename") or extra.get("doc_filename") or ""
+        fname_attr = (
+            f' filename="{str(raw_fname).replace(chr(34), "")}"'
+            if raw_fname
+            else ""
+        )
         score_val = chunk.reranker_score if chunk.reranker_score is not None else (chunk.retrieval_score or 0.0)
         # Escape closing evidence tags so untrusted document text cannot break delimiters.
         safe_text = chunk.text.replace("</evidence>", "&lt;/evidence&gt;")
         evidence_blocks.append(
-            f'<evidence id="[{idx}]" document_id="{doc_attr}" '
+            f'<evidence id="[{idx}]" document_id="{doc_attr}"{fname_attr} '
             f'language="{lang_attr}" score="{score_val:.4f}">\n'
             f"{safe_text}\n"
             f"</evidence>"

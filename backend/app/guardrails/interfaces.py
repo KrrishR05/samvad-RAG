@@ -141,7 +141,15 @@ class RelevanceGuard:
         if not q_tokens:
             return GuardrailResult(passed=True)
 
-        context_text = " ".join(c.text for c in context)
+        context_parts: list[str] = []
+        for c in context:
+            meta = getattr(c, "metadata", None)
+            extra = (getattr(meta, "extra", None) or {}) if meta else {}
+            fname = extra.get("filename") or extra.get("doc_filename") or ""
+            if fname and isinstance(fname, str):
+                context_parts.append(fname.replace("_", " ").replace("-", " ").replace(".", " "))
+            context_parts.append(c.text)
+        context_text = " ".join(context_parts)
         c_tokens = _extract_content_words(context_text)
 
         matched_count = len(q_tokens.intersection(c_tokens))

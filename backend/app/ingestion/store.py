@@ -271,6 +271,20 @@ class DocumentStore:
                 ).fetchall()
             return [self._row_to_doc(r) for r in rows]
 
+    def count_chunks(self, user_id: Optional[str] = None) -> int:
+        """Fast SQL chunk count without loading chunk texts over the network."""
+        with self._connect() as conn:
+            if user_id:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM chunks WHERE user_id = ?",
+                    (user_id,),
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) AS cnt FROM chunks").fetchone()
+            if not row:
+                return 0
+            return int(row["cnt"] if hasattr(row, "keys") else row[0])
+
     def get_all_chunks(
         self, language: Optional[str] = None, user_id: Optional[str] = None
     ) -> list[DocumentChunk]:
@@ -278,15 +292,19 @@ class DocumentStore:
             params: list[Any] = []
             clauses: list[str] = []
             if language:
-                clauses.append("language = ?")
+                clauses.append("c.language = ?")
                 params.append(language)
             if user_id:
-                clauses.append("user_id = ?")
+                clauses.append("c.user_id = ?")
                 params.append(user_id)
 
             where_str = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             # fixmyslop-ignore[sec/sql-injection]: clauses contain only static column literals with ? placeholders
-            sql = f"SELECT * FROM chunks {where_str} ORDER BY parent_document_id, chunk_index"
+            sql = (
+                f"SELECT c.*, d.filename AS doc_filename FROM chunks c "
+                f"LEFT JOIN documents d ON c.parent_document_id = d.doc_id "
+                f"{where_str} ORDER BY c.parent_document_id, c.chunk_index"
+            )
             rows = conn.execute(sql, tuple(params)).fetchall()
 
         results: list[DocumentChunk] = []
@@ -305,6 +323,9 @@ class DocumentStore:
             uid_val = row_dict.get("user_id")
             if "user_id" not in extra_dict and uid_val:
                 extra_dict["user_id"] = uid_val
+            doc_filename = row_dict.get("doc_filename")
+            if doc_filename and "filename" not in extra_dict:
+                extra_dict["filename"] = doc_filename
             meta = ChunkMetadata(
                 chunk_id=row["chunk_id"],
                 parent_document_id=row["parent_document_id"],
